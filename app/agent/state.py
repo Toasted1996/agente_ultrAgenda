@@ -19,20 +19,20 @@ class ConversationState(str, Enum):
 
 STATE_PROMPTS: dict[str, str] = {
     "collecting_consent": (
-        "Hola, soy el asistente virtual de {tenant_name} 👋\n\n"
+        "{welcome_message}\n\n"
         "Antes de continuar, necesito tu autorización para guardar tus datos "
         "personales (nombre, RUT, teléfono, correo) con el único fin de gestionar "
         "tus citas.\n\n"
         "Tus datos se almacenan cifrados y no se comparten con terceros.\n\n"
         "¿Aceptas los términos? Responde *SÍ* para continuar."
     ),
-    "collecting_name": "¿Cuál es tu nombre completo?",
+    "collecting_service": "Ok, entiendo que quieres agendar 🐾 ¿Qué servicio necesitas?\n{services}",
+    "collecting_entity": "Perfecto ✅ ¿Cuál es el nombre de tu {entity_label}?",
+    "collecting_datetime": "Genial 🙌 ¿Para qué fecha y hora te gustaría la cita?\n(Ejemplo: viernes 20 de junio a las 15:00)",
+    "collecting_name": "Ya casi terminamos 📋 ¿Cuál es tu nombre completo?",
     "collecting_rut": "¿Cuál es tu RUT? (formato: 12.345.678-9)",
     "collecting_phone": "¿Cuál es tu número de teléfono?",
-    "collecting_email": "¿Cuál es tu correo electrónico?",
-    "collecting_service": "¿Qué servicio necesitas? Las opciones disponibles son:\n{services}",
-    "collecting_entity": "¿Cuál es el nombre de tu {entity_label}?",
-    "collecting_datetime": "¿Para qué fecha y hora deseas la cita?\n(Ejemplo: viernes 20 de junio a las 15:00)",
+    "collecting_email": "Por último, ¿cuál es tu correo electrónico?",
     "confirming": (
         "Perfecto, voy a agendar lo siguiente:\n\n"
         "📋 Servicio: {service}\n"
@@ -57,18 +57,21 @@ class ConversationStateMachine:
             return "collecting_service" if client_registered else "collecting_consent"
 
         if current == "collecting_consent":
-            return "collecting_name" if context.get("consent") else "collecting_consent"
+            return "collecting_service" if context.get("consent") else "collecting_consent"
 
         if current == "collecting_service":
             return "collecting_entity" if requires_entity else "collecting_datetime"
 
+        if current == "collecting_datetime":
+            # Clientes ya registrados no vuelven a dar su identidad
+            return "confirming" if client_registered else "collecting_name"
+
         transitions = {
+            "collecting_entity": "collecting_datetime",
             "collecting_name": "collecting_rut",
             "collecting_rut": "collecting_phone",
             "collecting_phone": "collecting_email",
-            "collecting_email": "collecting_service",
-            "collecting_entity": "collecting_datetime",
-            "collecting_datetime": "confirming",
+            "collecting_email": "confirming",
         }
         return transitions.get(current, "idle")
 
@@ -81,9 +84,11 @@ class ConversationStateMachine:
         entity_line: str = "",
         service: str = "",
         datetime_str: str = "",
+        welcome_message: str = "",
         **kwargs,
     ) -> str:
         template = STATE_PROMPTS.get(state, "¿En qué más puedo ayudarte?")
+        welcome_message = welcome_message or f"Hola, soy el asistente virtual de {tenant_name} 👋"
         return template.format(
             tenant_name=tenant_name,
             services=services,
@@ -91,5 +96,6 @@ class ConversationStateMachine:
             entity_line=entity_line,
             service=service,
             datetime_str=datetime_str,
+            welcome_message=welcome_message,
             **kwargs,
         )
