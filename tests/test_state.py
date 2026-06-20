@@ -26,29 +26,17 @@ class TestConversationStateMachine:
         next_state = self.sm.next_state("idle", client_registered=True, context={})
         assert next_state == "collecting_service"
 
-    def test_consent_accepted_goes_to_name(self):
+    def test_consent_accepted_goes_to_service(self):
         next_state = self.sm.next_state(
             "collecting_consent", client_registered=False, context={"consent": True}
         )
-        assert next_state == "collecting_name"
+        assert next_state == "collecting_service"
 
     def test_consent_not_accepted_stays_in_consent(self):
         next_state = self.sm.next_state(
             "collecting_consent", client_registered=False, context={}
         )
         assert next_state == "collecting_consent"
-
-    def test_name_goes_to_rut(self):
-        assert self.sm.next_state("collecting_name", False, {}) == "collecting_rut"
-
-    def test_rut_goes_to_phone(self):
-        assert self.sm.next_state("collecting_rut", False, {}) == "collecting_phone"
-
-    def test_phone_goes_to_email(self):
-        assert self.sm.next_state("collecting_phone", False, {}) == "collecting_email"
-
-    def test_email_goes_to_service(self):
-        assert self.sm.next_state("collecting_email", False, {}) == "collecting_service"
 
     def test_service_goes_to_entity_when_niche_requires_it(self):
         next_state = self.sm.next_state(
@@ -65,8 +53,25 @@ class TestConversationStateMachine:
     def test_entity_goes_to_datetime(self):
         assert self.sm.next_state("collecting_entity", False, {}) == "collecting_datetime"
 
-    def test_datetime_goes_to_confirming(self):
-        assert self.sm.next_state("collecting_datetime", False, {}) == "confirming"
+    def test_datetime_goes_to_name_when_not_registered(self):
+        next_state = self.sm.next_state("collecting_datetime", client_registered=False, context={})
+        assert next_state == "collecting_name"
+
+    def test_datetime_goes_to_confirming_when_already_registered(self):
+        next_state = self.sm.next_state("collecting_datetime", client_registered=True, context={})
+        assert next_state == "confirming"
+
+    def test_name_goes_to_rut(self):
+        assert self.sm.next_state("collecting_name", False, {}) == "collecting_rut"
+
+    def test_rut_goes_to_phone(self):
+        assert self.sm.next_state("collecting_rut", False, {}) == "collecting_phone"
+
+    def test_phone_goes_to_email(self):
+        assert self.sm.next_state("collecting_phone", False, {}) == "collecting_email"
+
+    def test_email_goes_to_confirming(self):
+        assert self.sm.next_state("collecting_email", False, {}) == "confirming"
 
     def test_get_prompt_for_consent_contains_tenant_name(self):
         prompt = self.sm.get_prompt("collecting_consent", tenant_name="PetShop Demo")

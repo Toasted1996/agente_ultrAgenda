@@ -11,6 +11,7 @@ CREATE TABLE tenants (
   plan_tier       TEXT NOT NULL DEFAULT 'free' CHECK (plan_tier IN ('free','pro')),
   telegram_bot_token  TEXT NOT NULL,
   escalation_contact  TEXT,
+  config_json     JSONB NOT NULL DEFAULT '{}',
   created_at      TIMESTAMPTZ DEFAULT NOW()
 );
 
