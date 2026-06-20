@@ -1,5 +1,4 @@
 import hmac
-import hashlib
 from cryptography.fernet import Fernet
 from datetime import datetime, timedelta, timezone
 from collections import defaultdict
@@ -21,12 +20,12 @@ class FernetCipher:
 
 class WebhookValidator:
     def __init__(self, secret_token: str):
-        # Telegram firma con HMAC-SHA256 usando SHA256(secret_token) como clave
-        self._key = hashlib.sha256(secret_token.encode()).digest()
+        # Telegram envía el secret_token tal cual en el header
+        # X-Telegram-Bot-Api-Secret-Token (no es un HMAC del body)
+        self._secret_token = secret_token
 
     def is_valid(self, body: bytes, signature: str) -> bool:
-        expected = hmac.new(self._key, body, hashlib.sha256).hexdigest()
-        return hmac.compare_digest(expected, signature)
+        return hmac.compare_digest(self._secret_token, signature)
 
 
 class RateLimiter:

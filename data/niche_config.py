@@ -15,13 +15,22 @@ def match_service(text: str, services: list[dict]) -> Optional[str]:
         return None
 
     norm_text = _normalize_text(text)
-    matches = [
+
+    # Prioridad 1: coincidencia exacta (evita ambigüedad por substrings,
+    # ej. "Corte" vs "Baño + Corte")
+    exact_matches = [s["name"] for s in services if _normalize_text(s["name"]) == norm_text]
+    unique_exact = list(dict.fromkeys(exact_matches))
+    if len(unique_exact) == 1:
+        return unique_exact[0]
+
+    # Prioridad 2: coincidencia parcial (texto libre que menciona el servicio)
+    partial_matches = [
         s["name"] for s in services
         if _normalize_text(s["name"]) in norm_text or norm_text in _normalize_text(s["name"])
     ]
-    unique_matches = list(dict.fromkeys(matches))
-    if len(unique_matches) == 1:
-        return unique_matches[0]
+    unique_partial = list(dict.fromkeys(partial_matches))
+    if len(unique_partial) == 1:
+        return unique_partial[0]
     return None
 
 
