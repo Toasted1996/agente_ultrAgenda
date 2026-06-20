@@ -27,12 +27,12 @@ class TestFernetCipher:
 
 class TestWebhookValidator:
     def test_valid_signature_passes(self):
+        # Telegram envía el secret_token tal cual en el header
+        # X-Telegram-Bot-Api-Secret-Token (no es un HMAC del body)
         secret = "my_secret_token"
         body = b'{"message": "test"}'
-        secret_hash = hashlib.sha256(secret.encode()).digest()
-        sig = hmac.new(secret_hash, body, hashlib.sha256).hexdigest()
         validator = WebhookValidator(secret_token=secret)
-        assert validator.is_valid(body, sig) is True
+        assert validator.is_valid(body, secret) is True
 
     def test_invalid_signature_fails(self):
         validator = WebhookValidator(secret_token="real_secret")
