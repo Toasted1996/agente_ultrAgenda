@@ -1,0 +1,106 @@
+import hashlib
+from unittest.mock import MagicMock, patch
+from app.booking import BookingRepository, hash_whatsapp_phone
+
+
+def test_hash_whatsapp_phone_is_deterministic():
+    assert hash_whatsapp_phone("56912345678") == hash_whatsapp_phone("56912345678")
+
+
+def test_hash_whatsapp_phone_matches_sha256():
+    expected = hashlib.sha256("56912345678".encode()).hexdigest()
+    assert hash_whatsapp_phone("56912345678") == expected
+
+
+def make_repo(mock_db, mock_settings):
+    from tests.conftest import TEST_FERNET_KEY
+    mock_settings.return_value = MagicMock(fernet_encryption_key=TEST_FERNET_KEY)
+    db = MagicMock()
+    mock_db.return_value = db
+    return BookingRepository(), db
+
+
+class TestGetOrCreateClient:
+    @patch("app.booking.get_settings")
+    @patch("app.booking.get_db_client")
+    def test_returns_existing_client_by_phone_hash(self, mock_db, mock_settings):
+        repo, db = make_repo(mock_db, mock_settings)
+        existing = {"id": "client-1", "full_name": "María"}
+        db.table.return_value.select.return_value.eq.return_value.eq.return_value.execute.return_value = MagicMock(data=[existing])
+
+        result = repo.get_or_create_client("biz-1", whatsapp_phone="56912345678", display_name="María")
+
+        assert result == existing
+        db.table.return_value.insert.assert_not_called()
+
+    @patch("app.booking.get_settings")
+    @patch("app.booking.get_db_client")
+    def test_creates_new_client_with_hash_and_encrypted_phone(self, mock_db, mock_settings):
+        repo, db = make_repo(mock_db, mock_settings)
+        db.table.return_value.select.return_value.eq.return_value.eq.return_value.execute.return_value = MagicMock(data=[])
+        created = {"id": "client-new", "full_name": "Cliente WhatsApp"}
+        db.table.return_value.insert.return_value.execute.return_value = MagicMock(data=[created])
+
+        result = repo.get_or_create_client("biz-1", whatsapp_phone="56912345678")
+
+        assert result == created
+        insert_call = db.table.return_value.insert.call_args[0][0]
+        assert insert_call["business_id"] == "biz-1"
+        assert insert_call["whatsapp_phone_hash"] == hash_whatsapp_phone("56912345678")
+        assert insert_call["phone_encrypted"] != "56912345678"  # está cifrado, no en texto plano
+        assert insert_call["full_name"] == "Cliente WhatsApp"
+
+
+class TestPersistIdentity:
+    @patch("app.booking.get_settings")
+    @patch("app.booking.get_db_client")
+    def test_never_touches_whatsapp_phone_hash(self, mock_db, mock_settings):
+        repo, db = make_repo(mock_db, mock_settings)
+        db.table.return_value.update.return_value.eq.return_value.execute.return_value = MagicMock()
+
+        repo.persist_identity("client-1", name="Juan Pérez", phone_encrypted="otra_cosa_cifrada")
+
+        update_call = db.table.return_value.update.call_args[0][0]
+        assert "whatsapp_phone_hash" not in update_call
+        assert update_call["name"] if "name" in update_call else update_call.get("full_name") == "Juan Pérez"
+
+
+class TestCreateAppointment:
+    @patch("app.booking.get_settings")
+    @patch("app.booking.get_db_client")
+    def test_inserts_confirmed_appointment(self, mock_db, mock_settings):
+        from datetime import datetime, timezone
+        repo, db = make_repo(mock_db, mock_settings)
+        created = {"id": "appt-1", "status": "confirmed"}
+        db.table.return_value.insert.return_value.execute.return_value = MagicMock(data=[created])
+
+        result = repo.create_appointment(
+            business_id="biz-1",
+            staff_id="staff-1",
+            client_id="client-1",
+            service_name="corte clásico",
+            price=8000,
+            starts_at=datetime(2026, 8, 1, 15, 0, tzinfo=timezone.utc),
+            duration_minutes=45,
+        )
+
+        assert result == created
+        insert_call = db.table.return_value.insert.call_args[0][0]
+        assert insert_call["status"] == "confirmed"
+        assert insert_call["business_id"] == "biz-1"
+        assert insert_call["staff_id"] == "staff-1"
+        assert insert_call["duration_minutes"] == 45
+
+
+class TestCreateEscalationNotification:
+    @patch("app.booking.get_settings")
+    @patch("app.booking.get_db_client")
+    def test_inserts_notification_with_escalation_type(self, mock_db, mock_settings):
+        repo, db = make_repo(mock_db, mock_settings)
+        db.table.return_value.insert.return_value.execute.return_value = MagicMock()
+
+        repo.create_escalation_notification("biz-1", "El cliente solicitó hablar con una persona")
+
+        insert_call = db.table.return_value.insert.call_args[0][0]
+        assert insert_call["type"] == "escalation"
+        assert insert_call["business_id"] == "biz-1"
