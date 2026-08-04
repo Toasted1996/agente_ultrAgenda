@@ -1,14 +1,15 @@
 import json
 import logging
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request, HTTPException
+from fastapi import FastAPI, Request, HTTPException, Response
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from app.messaging.telegram import TelegramMessenger
-from app.security.middleware import WebhookValidator, RateLimiter
+from app.messaging.whatsapp import WhatsAppMessenger
+from app.security.middleware import WhatsAppWebhookValidator, RateLimiter
 from app.notifications.scheduler import ReminderScheduler
 from app.agent.core import AgentCore
 from app.llm.ollama import OllamaLLM
 from app.db import get_db_client
+from app.booking import BookingRepository
 from config.settings import get_settings
 
 logging.basicConfig(level=logging.INFO)
@@ -23,6 +24,23 @@ async def lifespan(app: FastAPI):
     # Arranque: iniciar scheduler de recordatorios
     _apscheduler.start()
     logger.info("Scheduler de recordatorios iniciado")
+
+    booking = BookingRepository()
+    business = booking.get_business(settings.whatsapp_business_id)
+    if business:
+        messenger = WhatsAppMessenger(
+            access_token=settings.whatsapp_access_token,
+            phone_number_id=settings.whatsapp_phone_number_id,
+        )
+        reminder_scheduler = ReminderScheduler(db=get_db_client(), messenger=messenger)
+        _apscheduler.add_job(
+            reminder_scheduler.tick,
+            trigger="interval",
+            minutes=5,
+            id="reminders_whatsapp_business",
+            replace_existing=True,
+        )
+
     yield
     # Cierre limpio
     _apscheduler.shutdown(wait=False)
@@ -31,48 +49,35 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Agente de Agendamiento", lifespan=lifespan)
 rate_limiter = RateLimiter(max_per_minute=settings.rate_limit_per_minute)
-webhook_validator = WebhookValidator(secret_token=settings.telegram_secret_token)
+webhook_validator = WhatsAppWebhookValidator(app_secret=settings.whatsapp_app_secret)
 
 
-def get_tenant_by_bot_token(bot_token: str) -> dict | None:
-    db = get_db_client()
-    result = db.table("tenants").select("*").eq("telegram_bot_token", bot_token).execute()
-    return result.data[0] if result.data else None
+@app.get("/webhook/whatsapp")
+async def whatsapp_verify(request: Request):
+    params = request.query_params
+    if params.get("hub.mode") == "subscribe" and params.get("hub.verify_token") == settings.whatsapp_verify_token:
+        return Response(content=params.get("hub.challenge", ""), media_type="text/plain")
+    raise HTTPException(status_code=403, detail="Verification failed")
 
 
-def _register_reminder_job(tenant: dict, messenger: TelegramMessenger) -> None:
-    """Registra el job de recordatorios para este tenant si no existe."""
-    job_id = f"reminders_{tenant['id']}"
-    if not _apscheduler.get_job(job_id):
-        reminder_scheduler = ReminderScheduler(db=get_db_client(), messenger=messenger)
-        _apscheduler.add_job(
-            reminder_scheduler.tick,
-            trigger="interval",
-            minutes=5,
-            id=job_id,
-            replace_existing=True,
-        )
-
-
-@app.post("/webhook/{bot_token}/{secret_token}")
-async def telegram_webhook(bot_token: str, secret_token: str, request: Request):
-    if secret_token != settings.telegram_secret_token:
-        raise HTTPException(status_code=403, detail="Forbidden")
-
+@app.post("/webhook/whatsapp")
+async def whatsapp_webhook(request: Request):
     body = await request.body()
 
-    telegram_sig = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
-    if not webhook_validator.is_valid(body, telegram_sig):
+    signature = request.headers.get("X-Hub-Signature-256", "")
+    if not webhook_validator.is_valid(body, signature):
         raise HTTPException(status_code=403, detail="Invalid signature")
 
     payload = json.loads(body)
 
-    tenant = get_tenant_by_bot_token(bot_token)
-    if not tenant:
-        raise HTTPException(status_code=404, detail="Tenant not found")
-
-    messenger = TelegramMessenger(bot_token=bot_token)
-    incoming = messenger.extract_message(payload, bot_token=bot_token)
+    messenger = WhatsAppMessenger(
+        access_token=settings.whatsapp_access_token,
+        phone_number_id=settings.whatsapp_phone_number_id,
+    )
+    incoming = messenger.extract_message(payload, bot_token="")
+    if incoming is None:
+        # Payload de "status" (entregado/leído) u otro evento que no es un mensaje
+        return {"ok": True}
 
     if not rate_limiter.allow(str(incoming.user_id)):
         await messenger.send_message(
@@ -81,12 +86,13 @@ async def telegram_webhook(bot_token: str, secret_token: str, request: Request):
         )
         return {"ok": True}
 
-    # Registrar job de recordatorios para este tenant (idempotente)
-    _register_reminder_job(tenant, messenger)
+    booking = BookingRepository()
+    business = booking.get_business(settings.whatsapp_business_id)
+    if not business:
+        raise HTTPException(status_code=500, detail="Business not configured")
 
-    # Delegar al AgentCore
     llm = OllamaLLM(base_url=settings.ollama_base_url, model=settings.ollama_model)
-    core = AgentCore(llm=llm, messenger=messenger, tenant=tenant)
+    core = AgentCore(llm=llm, messenger=messenger, business=business)
     await core.handle(incoming)
 
     return {"ok": True}

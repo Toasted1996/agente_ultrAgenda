@@ -48,10 +48,10 @@ class TestConversationStateMachine:
         next_state = self.sm.next_state(
             "collecting_service", False, {}, requires_entity=False
         )
-        assert next_state == "collecting_datetime"
+        assert next_state == "collecting_staff"
 
-    def test_entity_goes_to_datetime(self):
-        assert self.sm.next_state("collecting_entity", False, {}) == "collecting_datetime"
+    def test_entity_goes_to_staff(self):
+        assert self.sm.next_state("collecting_entity", False, {}) == "collecting_staff"
 
     def test_datetime_goes_to_name_when_not_registered(self):
         next_state = self.sm.next_state("collecting_datetime", client_registered=False, context={})
@@ -88,3 +88,44 @@ class TestConversationStateMachine:
     def test_get_prompt_for_name_mentions_nombre(self):
         prompt = self.sm.get_prompt("collecting_name")
         assert "nombre" in prompt.lower()
+
+
+class TestConversationStateAddsStaff:
+    def test_collecting_staff_is_defined(self):
+        assert ConversationState("collecting_staff") is not None
+
+
+class TestConversationStateMachineStaffTransitions:
+    def setup_method(self):
+        self.sm = ConversationStateMachine()
+
+    def test_service_goes_to_staff_when_no_entity_required(self):
+        next_state = self.sm.next_state(
+            "collecting_service", client_registered=True, context={}, requires_entity=False
+        )
+        assert next_state == "collecting_staff"
+
+    def test_service_goes_to_entity_when_entity_required(self):
+        next_state = self.sm.next_state(
+            "collecting_service", client_registered=True, context={}, requires_entity=True
+        )
+        assert next_state == "collecting_entity"
+
+    def test_entity_goes_to_staff(self):
+        next_state = self.sm.next_state(
+            "collecting_entity", client_registered=True, context={}, requires_entity=True
+        )
+        assert next_state == "collecting_staff"
+
+    def test_staff_goes_to_datetime(self):
+        next_state = self.sm.next_state(
+            "collecting_staff", client_registered=True, context={}
+        )
+        assert next_state == "collecting_datetime"
+
+
+class TestCollectingStaffPrompt:
+    def test_prompt_includes_staff_options(self):
+        sm = ConversationStateMachine()
+        prompt = sm.get_prompt("collecting_staff", staff_options="Carla, Diego")
+        assert "Carla, Diego" in prompt

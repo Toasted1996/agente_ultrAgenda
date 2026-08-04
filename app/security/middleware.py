@@ -1,4 +1,5 @@
 import hmac
+import hashlib
 from cryptography.fernet import Fernet
 from datetime import datetime, timedelta, timezone
 from collections import defaultdict
@@ -26,6 +27,20 @@ class WebhookValidator:
 
     def is_valid(self, body: bytes, signature: str) -> bool:
         return hmac.compare_digest(self._secret_token, signature)
+
+
+class WhatsAppWebhookValidator:
+    def __init__(self, app_secret: str):
+        # Meta firma cada webhook con HMAC-SHA256 del body usando el App
+        # Secret, en el header X-Hub-Signature-256 con formato "sha256=<hex>"
+        self._app_secret = app_secret
+
+    def is_valid(self, body: bytes, signature_header: str) -> bool:
+        if not signature_header.startswith("sha256="):
+            return False
+        received_hash = signature_header[len("sha256="):]
+        expected_hash = hmac.new(self._app_secret.encode(), body, hashlib.sha256).hexdigest()
+        return hmac.compare_digest(expected_hash, received_hash)
 
 
 class RateLimiter:
