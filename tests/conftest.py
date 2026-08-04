@@ -13,6 +13,8 @@ TEST_ENV = {
     "SUPABASE_KEY": "test_service_role_key",
     "FERNET_ENCRYPTION_KEY": TEST_FERNET_KEY,
     "NGROK_AUTH_TOKEN": "",
+    "TELEGRAM_BOT_TOKEN": "",
+    "TELEGRAM_SECRET_TOKEN": "",
     "OLLAMA_BASE_URL": "http://localhost:11434",
     "OLLAMA_MODEL": "llama3.2",
     "RATE_LIMIT_PER_MINUTE": "10",
