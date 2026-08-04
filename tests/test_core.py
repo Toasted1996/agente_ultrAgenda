@@ -183,3 +183,128 @@ async def test_agent_anonymizes_on_delete_data_intent():
     await core.handle(incoming)
 
     booking.anonymize_client.assert_called_once_with("client-uuid-456")
+
+
+@pytest.mark.asyncio
+async def test_faq_question_during_collecting_service_still_extracts_service():
+    """Regresión del bug real: 'necesito cortarme el pelo estilo clásico, qué
+    me recomiendas' no debe interrumpir el flujo con la ficha de FAQ — debe
+    capturar el servicio y avanzar de estado."""
+    mock_llm = AsyncMock()
+    mock_llm.chat = AsyncMock(side_effect=[
+        LLMResponse(content='{"intent": "FAQ_QUERY"}', raw={}),
+        LLMResponse(
+            content='{"date_str": null, "time_str": null, "service": "corte clásico", "pet_name": null, "rut": null, "phone": null, "email": null, "name": null, "reason": null}',
+            raw={},
+        ),
+    ])
+    mock_messenger = AsyncMock()
+
+    conv = {**FAKE_CONVERSATION, "state": "collecting_service", "context_json": {}}
+    core, booking = make_core_with_mocked_booking(mock_llm, mock_messenger, conversation_override=conv)
+
+    incoming = IncomingMessage(
+        user_id=56912345678,
+        text="Necesito cortarme el pelo en un estilo clásico que me recomiendas",
+        tenant_bot_token="",
+    )
+    await core.handle(incoming)
+
+    update_call = booking.update_conversation.call_args
+    saved_state = update_call[0][1]
+    saved_context = update_call[0][2]
+    assert saved_context["service"] == "corte clásico"
+    assert saved_state != "collecting_service"
+
+
+@pytest.mark.asyncio
+async def test_faq_question_during_collecting_service_falls_back_when_extraction_fails():
+    mock_llm = AsyncMock()
+    mock_llm.chat = AsyncMock(side_effect=[
+        LLMResponse(content='{"intent": "FAQ_QUERY"}', raw={}),
+        LLMResponse(
+            content='{"date_str": null, "time_str": null, "service": null, "pet_name": null, "rut": null, "phone": null, "email": null, "name": null, "reason": null}',
+            raw={},
+        ),
+    ])
+    mock_messenger = AsyncMock()
+
+    conv = {**FAKE_CONVERSATION, "state": "collecting_service", "context_json": {}}
+    core, booking = make_core_with_mocked_booking(mock_llm, mock_messenger, conversation_override=conv)
+
+    incoming = IncomingMessage(user_id=56912345678, text="¿Cuánto cuesta?", tenant_bot_token="")
+    await core.handle(incoming)
+
+    mock_messenger.send_message.assert_called_once()
+    sent_text = mock_messenger.send_message.call_args[0][1]
+    assert "Servicios" in sent_text or "servicios" in sent_text
+
+
+@pytest.mark.asyncio
+async def test_out_of_scope_in_idle_sends_redirect_and_does_not_advance_state():
+    mock_llm = AsyncMock()
+    mock_llm.chat = AsyncMock(return_value=LLMResponse(content='{"intent": "OUT_OF_SCOPE"}', raw={}))
+    mock_messenger = AsyncMock()
+
+    core, booking = make_core_with_mocked_booking(mock_llm, mock_messenger)
+    incoming = IncomingMessage(user_id=56912345678, text="¿Qué opinas del clima hoy?", tenant_bot_token="")
+    await core.handle(incoming)
+
+    mock_messenger.send_message.assert_called_once()
+    booking.update_conversation.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_collecting_datetime_with_date_only_asks_for_time():
+    mock_llm = AsyncMock()
+    mock_llm.chat = AsyncMock(side_effect=[
+        LLMResponse(content='{"intent": "SCHEDULE_APPOINTMENT"}', raw={}),
+        LLMResponse(
+            content='{"date_str": "2026-08-05", "time_str": null, "service": null, "pet_name": null, "rut": null, "phone": null, "email": null, "name": null, "reason": null}',
+            raw={},
+        ),
+    ])
+    mock_messenger = AsyncMock()
+
+    conv = {
+        **FAKE_CONVERSATION,
+        "state": "collecting_datetime",
+        "context_json": {"service": "corte clásico", "staff_id": "any"},
+    }
+    core, booking = make_core_with_mocked_booking(mock_llm, mock_messenger, conversation_override=conv)
+
+    incoming = IncomingMessage(user_id=56912345678, text="Para el 5 de agosto", tenant_bot_token="")
+    await core.handle(incoming)
+
+    sent_text = mock_messenger.send_message.call_args[0][1]
+    assert "5 de agosto" in sent_text
+    update_call = booking.update_conversation.call_args
+    assert update_call[0][1] == "collecting_datetime"
+    assert update_call[0][2]["date_str"] == "2026-08-05"
+
+
+@pytest.mark.asyncio
+async def test_collecting_datetime_date_then_time_combines_into_datetime_str():
+    mock_llm = AsyncMock()
+    mock_llm.chat = AsyncMock(side_effect=[
+        LLMResponse(content='{"intent": "SCHEDULE_APPOINTMENT"}', raw={}),
+        LLMResponse(
+            content='{"date_str": null, "time_str": "10:00", "service": null, "pet_name": null, "rut": null, "phone": null, "email": null, "name": null, "reason": null}',
+            raw={},
+        ),
+    ])
+    mock_messenger = AsyncMock()
+
+    conv = {
+        **FAKE_CONVERSATION,
+        "state": "collecting_datetime",
+        "context_json": {"service": "corte clásico", "staff_id": "any", "date_str": "2026-08-05"},
+    }
+    core, booking = make_core_with_mocked_booking(mock_llm, mock_messenger, conversation_override=conv)
+    with patch("app.agent.core.find_available_slots_supabase", return_value=[]):
+        incoming = IncomingMessage(user_id=56912345678, text="A las 10", tenant_bot_token="")
+        await core.handle(incoming)
+
+    update_call = booking.update_conversation.call_args
+    saved_context = update_call[0][2]
+    assert saved_context["datetime_str"] == "2026-08-05 10:00"

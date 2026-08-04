@@ -8,6 +8,7 @@ from app.agent.entities import EntityExtractor
 from app.agent.state import ConversationStateMachine
 from app.agent.escalation import EscalationHandler
 from app.agent.staff_selection import match_staff
+from app.agent.dates_es import format_date_es
 from app.booking import BookingRepository
 from data.niche_config import get_effective_config, match_service
 from app.agent.validators import normalize_rut
@@ -21,7 +22,10 @@ CONFIRM_KEYWORDS = {"sí", "si", "s", "yes", "confirmo", "ok", "dale", "claro"}
 DENY_KEYWORDS = {"no", "n", "nop", "nope", "cancelar"}
 
 TERMINAL_STATES = {"scheduled", "cancelled"}
-APPOINTMENT_FIELDS = {"service", "staff_id", "staff_name", "datetime_str", "pet_name", "reason"}
+APPOINTMENT_FIELDS = {
+    "service", "staff_id", "staff_name", "datetime_str", "date_str", "time_str",
+    "pet_name", "reason",
+}
 MAX_RETRIES_BEFORE_ESCALATION = 3
 DATETIME_FORMAT = "%Y-%m-%d %H:%M"
 DEFAULT_TIMEZONE = "America/Santiago"
@@ -67,7 +71,7 @@ class AgentCore:
         intent = await self._classifier.classify(incoming.text)
         logger.info(f"[business={business_id}] user={incoming.user_id} state={current_state} intent={intent}")
 
-        # --- Intents que se manejan sin importar el estado ---
+        # --- Salidas de emergencia: siempre se atienden, sin importar el estado ---
         if intent == Intent.HUMAN_ESCALATION:
             await self._escalation.escalate(
                 business_id=business_id,
@@ -79,13 +83,6 @@ class AgentCore:
             self._booking.update_conversation(conversation["id"], "escalated", context)
             return
 
-        if intent == Intent.FAQ_QUERY:
-            await self._messenger.send_message(
-                incoming.user_id,
-                self._build_faq_response(niche_cfg),
-            )
-            return
-
         if intent == Intent.DELETE_MY_DATA:
             self._booking.anonymize_client(client["id"])
             await self._messenger.send_message(
@@ -94,8 +91,27 @@ class AgentCore:
             )
             return
 
+        required_field = REQUIRED_FIELD_BY_STATE.get(current_state)
+
+        # --- FAQ / fuera de alcance solo interrumpen de inmediato si el estado
+        # actual no está esperando un dato puntual. Si lo está, se prioriza
+        # intentar extraer ese dato primero (ver más abajo el fallback cuando
+        # la extracción no lo logra). ---
+        if required_field is None:
+            if intent == Intent.FAQ_QUERY:
+                await self._messenger.send_message(
+                    incoming.user_id,
+                    self._build_faq_response(niche_cfg),
+                )
+                return
+
+            if intent == Intent.OUT_OF_SCOPE:
+                await self._messenger.send_message(incoming.user_id, self._build_out_of_scope_response())
+                return
+
         # --- Extracción de entidades y fusión al contexto ---
-        entities = await self._extractor.extract(incoming.text)
+        service_names = [s["name"] for s in niche_cfg.get("services", [])]
+        entities = await self._extractor.extract(incoming.text, services=service_names)
         context = self._merge_entities(context, entities, niche_cfg)
         self._persist_client_identity(client["id"], context)
 
@@ -137,8 +153,18 @@ class AgentCore:
                 return
 
         # --- No avanzar si el dato que pedía el estado actual no se capturó ---
-        required_field = REQUIRED_FIELD_BY_STATE.get(current_state)
         if required_field and not context.get(required_field):
+            if intent == Intent.FAQ_QUERY:
+                await self._messenger.send_message(
+                    incoming.user_id,
+                    self._build_faq_response(niche_cfg),
+                )
+                return
+
+            if intent == Intent.OUT_OF_SCOPE:
+                await self._messenger.send_message(incoming.user_id, self._build_out_of_scope_response())
+                return
+
             retry_key = f"_retry_{current_state}"
             retries = context.get(retry_key, 0) + 1
             context[retry_key] = retries
@@ -155,9 +181,7 @@ class AgentCore:
                 return
 
             self._booking.update_conversation(conversation["id"], current_state, context)
-            retry_prompt = "No logré entender tu respuesta 🙏 " + self._build_response(
-                current_state, context, niche_cfg
-            )
+            retry_prompt = self._build_retry_prompt(current_state, context, niche_cfg)
             await self._messenger.send_message(incoming.user_id, retry_prompt)
             return
 
@@ -308,6 +332,25 @@ class AgentCore:
             )
         return state
 
+    def _build_out_of_scope_response(self) -> str:
+        return self._state_machine.get_prompt("out_of_scope", tenant_name=self._business["name"])
+
+    def _build_retry_prompt(self, state: str, context: dict, niche_cfg: dict) -> str:
+        if state == "collecting_datetime":
+            has_date = bool(context.get("date_str"))
+            has_time = bool(context.get("time_str"))
+            if has_date and not has_time:
+                return self._state_machine.get_prompt(
+                    "collecting_datetime_missing_time",
+                    date_display=format_date_es(context["date_str"]),
+                )
+            if has_time and not has_date:
+                return self._state_machine.get_prompt(
+                    "collecting_datetime_missing_date",
+                    time_display=context["time_str"],
+                )
+        return "No logré entender tu respuesta 🙏 " + self._build_response(state, context, niche_cfg)
+
     def _build_response(self, state: str, context: dict, niche_cfg: dict) -> str:
         entity_label = niche_cfg.get("entity_label") or "entidad"
         entity_line = f"🐾 {entity_label.capitalize()}: {context.get('pet_name', '')}\n" if context.get("pet_name") else ""
@@ -376,7 +419,8 @@ class AgentCore:
             "email": entities.email,
             "service": service,
             "pet_name": entities.pet_name,
-            "datetime_str": entities.datetime_str,
+            "date_str": entities.date_str,
+            "time_str": entities.time_str,
             "reason": entities.reason,
         }
         for key, value in mapping.items():
@@ -385,4 +429,19 @@ class AgentCore:
                 if key in ("rut", "phone", "email"):
                     context[f"{key}_encrypted"] = self._booking._cipher.encrypt(value)
                 context[key] = value
+
+        # Solo cuando ambas partes de la fecha están presentes se combinan en
+        # el datetime_str interno que usa el resto del pipeline (disponibilidad,
+        # confirmación). Si la combinación no es una fecha/hora válida, se
+        # descartan las tres claves para que el bot vuelva a preguntar desde cero.
+        if context.get("date_str") and context.get("time_str"):
+            combined = f"{context['date_str']} {context['time_str']}"
+            try:
+                datetime.strptime(combined, DATETIME_FORMAT)
+                context["datetime_str"] = combined
+            except ValueError:
+                context.pop("date_str", None)
+                context.pop("time_str", None)
+                context.pop("datetime_str", None)
+
         return context
