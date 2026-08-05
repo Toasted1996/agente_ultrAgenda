@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime
+from datetime import datetime, date
 from zoneinfo import ZoneInfo
 from app.messaging.base import IncomingMessage, BaseMessenger
 from app.llm.base import BaseLLM
@@ -39,6 +39,26 @@ REQUIRED_FIELD_BY_STATE = {
     "collecting_entity": "pet_name",
     "collecting_datetime": "datetime_str",
 }
+
+
+def _validate_date_str(value: str | None) -> str | None:
+    if value is None:
+        return None
+    try:
+        date.fromisoformat(value)
+        return value
+    except ValueError:
+        return None
+
+
+def _validate_time_str(value: str | None) -> str | None:
+    if value is None:
+        return None
+    try:
+        datetime.strptime(value, "%H:%M")
+        return value
+    except ValueError:
+        return None
 
 
 class AgentCore:
@@ -419,8 +439,8 @@ class AgentCore:
             "email": entities.email,
             "service": service,
             "pet_name": entities.pet_name,
-            "date_str": entities.date_str,
-            "time_str": entities.time_str,
+            "date_str": _validate_date_str(entities.date_str),
+            "time_str": _validate_time_str(entities.time_str),
             "reason": entities.reason,
         }
         for key, value in mapping.items():

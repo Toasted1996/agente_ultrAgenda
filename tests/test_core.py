@@ -237,7 +237,7 @@ async def test_faq_question_during_collecting_service_falls_back_when_extraction
 
     mock_messenger.send_message.assert_called_once()
     sent_text = mock_messenger.send_message.call_args[0][1]
-    assert "Servicios" in sent_text or "servicios" in sent_text
+    assert "ℹ️ Información" in sent_text
 
 
 @pytest.mark.asyncio
