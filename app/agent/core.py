@@ -14,6 +14,7 @@ from data.niche_config import get_effective_config, match_service
 from app.agent.validators import normalize_rut
 from app.calendar.availability import find_available_slots_supabase
 from app.calendar.business_hours import parse_business_hours
+from config.settings import get_settings
 
 logger = logging.getLogger(__name__)
 
@@ -82,7 +83,12 @@ class AgentCore:
         self._extractor = EntityExtractor(llm)
         self._state_machine = ConversationStateMachine()
         self._booking = BookingRepository()
-        self._escalation = EscalationHandler(messenger, self._booking)
+        settings = get_settings()
+        self._escalation = EscalationHandler(
+            messenger, self._booking,
+            template_name=settings.whatsapp_escalation_template_name,
+            template_lang=settings.whatsapp_escalation_template_lang,
+        )
 
     async def handle(self, incoming: IncomingMessage) -> None:
         business_id = self._business["id"]
@@ -124,6 +130,7 @@ class AgentCore:
                 escalation_contact=self._business.get("config_json", {}).get("escalation_contact", ""),
                 reason="El cliente solicitó hablar con una persona",
                 conversation_summary=f"Estado: {current_state}\nContexto: {context}",
+                business_name=self._business["name"],
             )
             self._booking.update_conversation(conversation["id"], "escalated", context)
             return
@@ -223,6 +230,7 @@ class AgentCore:
                     escalation_contact=self._business.get("config_json", {}).get("escalation_contact", ""),
                     reason=f"No se pudo capturar '{required_field}' tras {retries} intentos",
                     conversation_summary=f"Estado: {current_state}\nContexto: {context}",
+                    business_name=self._business["name"],
                 )
                 self._booking.update_conversation(conversation["id"], "escalated", context)
                 return
