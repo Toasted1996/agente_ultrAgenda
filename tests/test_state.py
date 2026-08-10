@@ -1,5 +1,3 @@
-import pytestcls
-
 from app.agent.state import ConversationState, ConversationStateMachine, STATE_PROMPTS
 
 
