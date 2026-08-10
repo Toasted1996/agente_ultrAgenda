@@ -23,6 +23,35 @@ class WhatsAppMessenger(BaseMessenger):
             response = await client.post(url, json=payload, headers=headers)
             response.raise_for_status()
 
+    async def send_template_message(
+        self, user_id: int, template_name: str, language_code: str, params: list[str],
+    ) -> None:
+        """Envía un WhatsApp Message Template (HSM) — el único tipo de mensaje
+        que Meta permite iniciar fuera de la ventana de 24h de sesión con el
+        destinatario. `params` se mapean en orden a las variables {{1}}, {{2}}, ...
+        del body del template, tal como fue aprobado en Meta Business Manager."""
+        url = f"https://graph.facebook.com/{GRAPH_API_VERSION}/{self._phone_number_id}/messages"
+        payload = {
+            "messaging_product": "whatsapp",
+            "to": str(user_id),
+            "type": "template",
+            "template": {
+                "name": template_name,
+                "language": {"code": language_code},
+                "components": [
+                    {
+                        "type": "body",
+                        "parameters": [{"type": "text", "text": p} for p in params],
+                    }
+                ],
+            },
+        }
+        headers = {"Authorization": f"Bearer {self._access_token}"}
+
+        async with httpx.AsyncClient() as client:
+            response = await client.post(url, json=payload, headers=headers)
+            response.raise_for_status()
+
     def extract_message(self, payload: dict, bot_token: str) -> IncomingMessage | None:
         try:
             value = payload["entry"][0]["changes"][0]["value"]

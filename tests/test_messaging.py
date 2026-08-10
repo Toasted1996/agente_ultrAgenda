@@ -139,3 +139,36 @@ class TestWhatsAppMessenger:
             sent_json = call_args[1]["json"]
             assert sent_json["to"] == "56912345678"
             assert sent_json["text"]["body"] == "Hola, ¿en qué te ayudo?"
+
+    @pytest.mark.asyncio
+    async def test_send_template_message_calls_graph_api_with_template_payload(self):
+        from app.messaging.whatsapp import WhatsAppMessenger
+
+        with patch("app.messaging.whatsapp.httpx.AsyncClient") as MockClient:
+            mock_client = AsyncMock()
+            mock_client.__aenter__.return_value = mock_client
+            mock_client.post = AsyncMock(return_value=MagicMock(status_code=200, raise_for_status=MagicMock()))
+            MockClient.return_value = mock_client
+
+            messenger = WhatsAppMessenger(access_token="fake_token", phone_number_id="123456")
+            await messenger.send_template_message(
+                user_id=56987654321,
+                template_name="escalacion_agente",
+                language_code="es",
+                params=["Barbería Demo", "El cliente solicitó hablar con una persona"],
+            )
+
+            mock_client.post.assert_called_once()
+            call_args = mock_client.post.call_args
+            assert "123456/messages" in call_args[0][0]
+            sent_json = call_args[1]["json"]
+            assert sent_json["to"] == "56987654321"
+            assert sent_json["type"] == "template"
+            assert sent_json["template"]["name"] == "escalacion_agente"
+            assert sent_json["template"]["language"]["code"] == "es"
+            component = sent_json["template"]["components"][0]
+            assert component["type"] == "body"
+            assert component["parameters"] == [
+                {"type": "text", "text": "Barbería Demo"},
+                {"type": "text", "text": "El cliente solicitó hablar con una persona"},
+            ]
