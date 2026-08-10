@@ -27,18 +27,34 @@ APPOINTMENT_FIELDS = {
     "pet_name", "reason",
 }
 MAX_RETRIES_BEFORE_ESCALATION = 3
+# Campos que nunca se guardan en claro en conversations.context_json
+SENSITIVE_FIELDS = ("rut", "phone", "email")
+CONFIG_ERROR_MESSAGE = (
+    "Hay un problema de configuración de mi lado 🙏 Por favor contacta "
+    "directamente al negocio."
+)
 DATETIME_FORMAT = "%Y-%m-%d %H:%M"
 DEFAULT_TIMEZONE = "America/Santiago"
 
 REQUIRED_FIELD_BY_STATE = {
     "collecting_name": "name",
-    "collecting_rut": "rut",
-    "collecting_phone": "phone",
-    "collecting_email": "email",
+    # RUT/teléfono/correo solo se persisten cifrados (ver _merge_entities), así
+    # que la presencia de la clave `_encrypted` es la señal de "ya capturado".
+    "collecting_rut": "rut_encrypted",
+    "collecting_phone": "phone_encrypted",
+    "collecting_email": "email_encrypted",
     "collecting_service": "service",
     "collecting_entity": "pet_name",
     "collecting_datetime": "datetime_str",
 }
+
+# Estados que esperan una respuesta puntual (sí/no, nombre de staff, aceptar
+# consentimiento) y tienen su propio manejo más abajo en handle(). No están en
+# REQUIRED_FIELD_BY_STATE porque no usan el mecanismo de reintentos, pero por
+# eso mismo el corte por FAQ_QUERY/OUT_OF_SCOPE no debe interrumpirlos: si el
+# clasificador malinterpreta un "sí"/"no" corto como fuera de tema, el mensaje
+# nunca llegaría al bloque que sabe manejarlo.
+STATES_WITH_DEDICATED_HANDLING = {"collecting_consent", "collecting_staff", "confirming"}
 
 
 def _validate_date_str(value: str | None) -> str | None:
@@ -74,7 +90,15 @@ class AgentCore:
 
     async def handle(self, incoming: IncomingMessage) -> None:
         business_id = self._business["id"]
-        niche_cfg = get_effective_config(self._business)
+        try:
+            # `niche` es nullable y `config_json` puede venir incompleto: si la
+            # config no es usable no se puede atender, pero tampoco debe
+            # reventar el webhook (Meta reintentaría el mismo mensaje en loop).
+            niche_cfg = get_effective_config(self._business)
+        except Exception:
+            logger.exception(f"[business={business_id}] Configuración del negocio inválida")
+            await self._messenger.send_message(incoming.user_id, CONFIG_ERROR_MESSAGE)
+            return
 
         client = self._booking.get_or_create_client(
             business_id, whatsapp_phone=str(incoming.user_id), display_name=incoming.username or ""
@@ -82,6 +106,9 @@ class AgentCore:
         conversation = self._booking.get_or_create_conversation(business_id, client["id"])
         current_state = conversation["state"]
         context = dict(conversation.get("context_json") or {})
+        # Descarta PII en claro que pudiera venir de filas antiguas
+        for _sensitive in SENSITIVE_FIELDS:
+            context.pop(_sensitive, None)
 
         # --- Cierre de conversación: una cita previa ya quedó resuelta ---
         if current_state in TERMINAL_STATES:
@@ -116,8 +143,10 @@ class AgentCore:
         # --- FAQ / fuera de alcance solo interrumpen de inmediato si el estado
         # actual no está esperando un dato puntual. Si lo está, se prioriza
         # intentar extraer ese dato primero (ver más abajo el fallback cuando
-        # la extracción no lo logra). ---
-        if required_field is None:
+        # la extracción no lo logra). Los estados con manejo dedicado (confirmar,
+        # elegir staff, consentimiento) tampoco se dejan interrumpir: tienen su
+        # propio bloque más abajo que sabe interpretar la respuesta corta. ---
+        if required_field is None and current_state not in STATES_WITH_DEDICATED_HANDLING:
             if intent == Intent.FAQ_QUERY:
                 await self._messenger.send_message(
                     incoming.user_id,
@@ -233,6 +262,25 @@ class AgentCore:
         self._booking.update_conversation(conversation["id"], next_state, context)
         await self._messenger.send_message(incoming.user_id, response_text)
 
+    def _timezone(self) -> ZoneInfo:
+        return ZoneInfo(self._business.get("timezone") or DEFAULT_TIMEZONE)
+
+    def _slot_is_free(self, staff_id: str, starts_at: datetime, duration_minutes: int,
+                      niche_cfg: dict) -> bool:
+        """Revalida contra Supabase que el slot exacto siga libre para ese staff."""
+        tz = self._timezone()
+        business_hours = parse_business_hours(niche_cfg["hours"])
+        slots = find_available_slots_supabase(
+            db=self._booking._db,
+            business_hours=business_hours,
+            staff_id=staff_id,
+            requested_date=starts_at.date(),
+            duration_minutes=duration_minutes,
+            tz=tz,
+            requested_time=starts_at.time(),
+        )
+        return bool(slots) and slots[0] == starts_at
+
     async def _confirm_and_create_appointment(
         self, incoming: IncomingMessage, business_id: str, client_id: str,
         conversation_id: str, context: dict, niche_cfg: dict,
@@ -250,9 +298,19 @@ class AgentCore:
             if not staff_id:
                 raise ValueError("No hay staff disponible para asignar la cita")
 
-            tz = ZoneInfo(self._business.get("timezone") or DEFAULT_TIMEZONE)
+            tz = self._timezone()
             naive_start = datetime.strptime(context["datetime_str"], DATETIME_FORMAT)
             starts_at = naive_start.replace(tzinfo=tz)
+
+            # El slot pudo ocuparse entre la propuesta y la confirmación (o el
+            # staff pudo resolverse recién ahora desde "any", sin verificación).
+            if not self._slot_is_free(staff_id, starts_at, duration_minutes, niche_cfg):
+                await self._messenger.send_message(
+                    incoming.user_id,
+                    "Justo tomaron ese horario 😕 ¿Qué otro día y hora te acomoda?",
+                )
+                self._booking.update_conversation(conversation_id, "collecting_datetime", context)
+                return
 
             self._booking.create_appointment(
                 business_id=business_id,
@@ -295,7 +353,15 @@ class AgentCore:
         )
         duration_minutes = service["duration_minutes"] if service and service.get("duration_minutes") else 60
 
-        business_hours = parse_business_hours(niche_cfg["hours"])
+        try:
+            business_hours = parse_business_hours(niche_cfg["hours"])
+        except Exception:
+            logger.exception(
+                f"[business={self._business['id']}] Horario del negocio mal configurado"
+            )
+            return CONFIG_ERROR_MESSAGE
+
+        tz = self._timezone()
         business_id = self._business["id"]
         db = self._booking._db  # reutiliza el cliente Supabase ya autenticado
 
@@ -312,9 +378,10 @@ class AgentCore:
                 staff_id=candidate_id,
                 requested_date=requested.date(),
                 duration_minutes=duration_minutes,
+                tz=tz,
                 requested_time=requested.time(),
             )
-            if slots and slots[0] == requested:
+            if slots and slots[0] == requested.replace(tzinfo=tz):
                 if staff_id in (None, "any"):
                     context["staff_id"] = candidate_id
                 return None
@@ -327,6 +394,7 @@ class AgentCore:
             staff_id=candidate_staff_ids[0],
             requested_date=requested.date(),
             duration_minutes=duration_minutes,
+            tz=tz,
         )
         if not slots:
             return "No encontré horarios disponibles cercanos a esa fecha 😕 ¿Quieres intentar con otro día?"
@@ -342,9 +410,9 @@ class AgentCore:
             "collecting_staff": "staff_id",
             "collecting_datetime": "datetime_str",
             "collecting_name": "name",
-            "collecting_rut": "rut",
-            "collecting_phone": "phone",
-            "collecting_email": "email",
+            "collecting_rut": "rut_encrypted",
+            "collecting_phone": "phone_encrypted",
+            "collecting_email": "email_encrypted",
         }
         while state in skip_map and context.get(skip_map[state]):
             state = self._state_machine.next_state(
@@ -445,9 +513,14 @@ class AgentCore:
         }
         for key, value in mapping.items():
             if value is not None:
-                # Cifrar datos sensibles antes de guardar en contexto
-                if key in ("rut", "phone", "email"):
+                # Datos sensibles: solo se guarda la versión cifrada. El
+                # contexto se persiste tal cual en conversations.context_json,
+                # que el staff puede leer vía RLS, así que el valor en claro
+                # nunca debe llegar ahí.
+                if key in SENSITIVE_FIELDS:
                     context[f"{key}_encrypted"] = self._booking._cipher.encrypt(value)
+                    context.pop(key, None)
+                    continue
                 context[key] = value
 
         # Solo cuando ambas partes de la fecha están presentes se combinan en

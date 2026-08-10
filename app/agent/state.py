@@ -96,8 +96,8 @@ STATE_PROMPTS: dict[str, list[str]] = {
         ),
     ],
     "scheduled": [
-        "✅ ¡Tu cita está agendada! Te recordaremos antes de la hora. ¿Hay algo más en que pueda ayudarte?",
-        "✅ ¡Listo, quedaste agendado! Te avisaremos antes de la hora. ¿Necesitas algo más?",
+        "✅ ¡Tu cita está agendada! ¿Hay algo más en que pueda ayudarte?",
+        "✅ ¡Listo, quedaste agendado! ¿Necesitas algo más?",
     ],
     "cancelled": [
         "Tu cita ha sido cancelada. Si deseas agendar una nueva, escríbeme cuando quieras.",
