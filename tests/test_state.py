@@ -1,5 +1,6 @@
-import pytest
-from app.agent.state import ConversationState, ConversationStateMachine
+import pytestcls
+
+from app.agent.state import ConversationState, ConversationStateMachine, STATE_PROMPTS
 
 
 class TestConversationState:
@@ -156,3 +157,44 @@ class TestPromptVariants:
     def test_out_of_scope_prompt_includes_tenant_name(self):
         prompt = self.sm.get_prompt("out_of_scope", tenant_name="Barbería Demo")
         assert "Barbería Demo" in prompt
+
+
+class TestExpandedVariantsAndNewKeys:
+    def test_every_collecting_and_confirming_state_has_at_least_four_variants(self):
+        multi_turn_states = [
+            "collecting_service", "collecting_entity", "collecting_staff",
+            "collecting_datetime", "collecting_datetime_missing_time",
+            "collecting_datetime_missing_date", "collecting_name", "collecting_rut",
+            "collecting_phone", "collecting_email", "confirming", "scheduled",
+            "cancelled", "out_of_scope",
+        ]
+        for state in multi_turn_states:
+            assert len(STATE_PROMPTS[state]) >= 4, f"{state} has fewer than 4 variants"
+
+    def test_config_error_variants_all_mention_configuracion(self):
+        assert len(STATE_PROMPTS["config_error"]) >= 3
+        for variant in STATE_PROMPTS["config_error"]:
+            assert "configuraci" in variant.lower()
+
+    def test_faq_intro_variants_all_start_with_the_expected_anchor(self):
+        assert len(STATE_PROMPTS["faq_intro"]) >= 3
+        for variant in STATE_PROMPTS["faq_intro"]:
+            assert "ℹ️ Información" in variant.format(tenant_name="Barbería Demo")
+
+    def test_no_slots_has_variants(self):
+        assert len(STATE_PROMPTS["no_slots"]) >= 3
+
+    def test_get_prompt_config_error_formats_with_tenant_name(self):
+        sm = ConversationStateMachine()
+        prompt = sm.get_prompt("config_error", tenant_name="Barbería Demo")
+        assert "configuraci" in prompt.lower()
+
+    def test_get_prompt_faq_intro_formats_with_tenant_name(self):
+        sm = ConversationStateMachine()
+        prompt = sm.get_prompt("faq_intro", tenant_name="Barbería Demo")
+        assert "Barbería Demo" in prompt
+
+    def test_get_prompt_no_slots_needs_no_kwargs(self):
+        sm = ConversationStateMachine()
+        prompt = sm.get_prompt("no_slots")
+        assert len(prompt) > 0
