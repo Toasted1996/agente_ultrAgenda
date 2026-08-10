@@ -78,10 +78,9 @@ def test_whatsapp_webhook_accepts_valid_signature(client):
     body = b'{"entry": [{"changes": [{"value": {"statuses": [{"status": "delivered"}]}}]}]}'
     sig = "sha256=" + hmac.new(b"test_app_secret", body, hashlib.sha256).hexdigest()
 
-    with patch("main.get_db_client"):
-        response = client.post(
-            "/webhook/whatsapp",
-            content=body,
-            headers={"Content-Type": "application/json", "X-Hub-Signature-256": sig},
-        )
+    response = client.post(
+        "/webhook/whatsapp",
+        content=body,
+        headers={"Content-Type": "application/json", "X-Hub-Signature-256": sig},
+    )
     assert response.status_code == 200
