@@ -23,3 +23,9 @@ def test_settings_has_whatsapp_config():
     assert s.whatsapp_phone_number_id == "test_phone_number_id"
     assert s.whatsapp_app_secret == "test_app_secret"
     assert s.whatsapp_verify_token == "test_verify_token"
+
+
+def test_settings_has_escalation_template_defaults():
+    s = Settings()
+    assert s.whatsapp_escalation_template_name == "escalacion_agente"
+    assert s.whatsapp_escalation_template_lang == "es"

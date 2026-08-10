@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     whatsapp_phone_number_id: str
     whatsapp_app_secret: str
     whatsapp_verify_token: str
+    whatsapp_escalation_template_name: str = "escalacion_agente"
+    whatsapp_escalation_template_lang: str = "es"
     supabase_url: str
     supabase_key: str
     fernet_encryption_key: str
