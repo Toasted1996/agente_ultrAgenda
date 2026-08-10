@@ -1,3 +1,4 @@
+import random
 from enum import Enum
 
 
@@ -18,36 +19,94 @@ class ConversationState(str, Enum):
     ESCALATED = "escalated"
 
 
-STATE_PROMPTS: dict[str, str] = {
-    "collecting_consent": (
-        "{welcome_message}\n\n"
-        "Antes de continuar, necesito tu autorización para guardar tus datos "
-        "personales (nombre, RUT, teléfono, correo) con el único fin de gestionar "
-        "tus citas.\n\n"
-        "Tus datos se almacenan cifrados y no se comparten con terceros.\n\n"
-        "¿Aceptas los términos? Responde *SÍ* para continuar."
-    ),
-    "collecting_service": "Ok, entiendo que quieres agendar 🐾 ¿Qué servicio necesitas?\n{services}",
-    "collecting_entity": "Perfecto ✅ ¿Cuál es el nombre de tu {entity_label}?",
-    "collecting_staff": (
-        "¿Con quién prefieres tu cita? {staff_options}\n"
-        "(Puedes responder \"cualquiera\" si no tienes preferencia)"
-    ),
-    "collecting_datetime": "Genial 🙌 ¿Para qué fecha y hora te gustaría la cita?\n(Ejemplo: viernes 20 de junio a las 15:00)",
-    "collecting_name": "Ya casi terminamos 📋 ¿Cuál es tu nombre completo?",
-    "collecting_rut": "¿Cuál es tu RUT? (formato: 12.345.678-9)",
-    "collecting_phone": "¿Cuál es tu número de teléfono?",
-    "collecting_email": "Por último, ¿cuál es tu correo electrónico?",
-    "confirming": (
-        "Perfecto, voy a agendar lo siguiente:\n\n"
-        "📋 Servicio: {service}\n"
-        "{entity_line}"
-        "👤 Con: {staff_name}\n"
-        "📅 Fecha y hora: {datetime_str}\n\n"
-        "¿Confirmas? Responde *SÍ* o *NO*."
-    ),
-    "scheduled": "✅ ¡Tu cita está agendada! Te recordaremos antes de la hora. ¿Hay algo más en que pueda ayudarte?",
-    "cancelled": "Tu cita ha sido cancelada. Si deseas agendar una nueva, escríbeme cuando quieras.",
+STATE_PROMPTS: dict[str, list[str]] = {
+    "collecting_consent": [
+        (
+            "{welcome_message}\n\n"
+            "Antes de continuar, necesito tu autorización para guardar tus datos "
+            "personales (nombre, RUT, teléfono, correo) con el único fin de gestionar "
+            "tus citas.\n\n"
+            "Tus datos se almacenan cifrados y no se comparten con terceros.\n\n"
+            "¿Aceptas los términos? Responde *SÍ* para continuar."
+        ),
+    ],
+    "collecting_service": [
+        "Ok, entiendo que quieres agendar 🐾 ¿Qué servicio necesitas?\n{services}",
+        "¡Vamos con tu cita! 💈 ¿Qué te gustaría hacerte?\n{services}",
+        "Perfecto, empecemos 🙌 ¿Cuál de estos servicios buscas?\n{services}",
+    ],
+    "collecting_entity": [
+        "Perfecto ✅ ¿Cuál es el nombre de tu {entity_label}?",
+        "Genial 🐾 Cuéntame, ¿cómo se llama tu {entity_label}?",
+    ],
+    "collecting_staff": [
+        (
+            "¿Con quién prefieres tu cita? {staff_options}\n"
+            "(Puedes responder \"cualquiera\" si no tienes preferencia)"
+        ),
+        (
+            "¿Tienes preferencia de quién te atienda? {staff_options}\n"
+            "(Si te da lo mismo, responde \"cualquiera\")"
+        ),
+    ],
+    "collecting_datetime": [
+        "Genial 🙌 ¿Para qué fecha y hora te gustaría la cita?\n(Ejemplo: viernes 20 de junio a las 15:00)",
+        "¡Ya casi! 📅 ¿Qué día y hora te acomoda?\n(Ejemplo: viernes 20 de junio a las 15:00)",
+    ],
+    "collecting_datetime_missing_time": [
+        "Anotado, {date_display} 📅 ¿A qué hora te gustaría?",
+        "Perfecto, {date_display} 🙌 ¿Como a qué hora?",
+    ],
+    "collecting_datetime_missing_date": [
+        "Anotado, a las {time_display} 🕒 ¿Y para qué día?",
+        "Perfecto, a las {time_display} 🙌 ¿Qué día te acomoda?",
+    ],
+    "collecting_name": [
+        "Ya casi terminamos 📋 ¿Cuál es tu nombre completo?",
+        "Un último tramo antes de confirmar ✍️ ¿Cuál es tu nombre completo?",
+    ],
+    "collecting_rut": [
+        "¿Cuál es tu RUT? (formato: 12.345.678-9)",
+        "Necesito tu RUT para dejar todo listo (formato: 12.345.678-9)",
+    ],
+    "collecting_phone": [
+        "¿Cuál es tu número de teléfono?",
+        "¿A qué número de teléfono te podemos contactar?",
+    ],
+    "collecting_email": [
+        "Por último, ¿cuál es tu correo electrónico?",
+        "Ya casi, ¿me pasas tu correo electrónico?",
+    ],
+    "confirming": [
+        (
+            "Perfecto, voy a agendar lo siguiente:\n\n"
+            "📋 Servicio: {service}\n"
+            "{entity_line}"
+            "👤 Con: {staff_name}\n"
+            "📅 Fecha y hora: {datetime_str}\n\n"
+            "¿Confirmas? Responde *SÍ* o *NO*."
+        ),
+        (
+            "Antes de dejarlo agendado, revisa que esté todo bien:\n\n"
+            "📋 Servicio: {service}\n"
+            "{entity_line}"
+            "👤 Con: {staff_name}\n"
+            "📅 Fecha y hora: {datetime_str}\n\n"
+            "¿Todo correcto? Responde *SÍ* o *NO*."
+        ),
+    ],
+    "scheduled": [
+        "✅ ¡Tu cita está agendada! ¿Hay algo más en que pueda ayudarte?",
+        "✅ ¡Listo, quedaste agendado! ¿Necesitas algo más?",
+    ],
+    "cancelled": [
+        "Tu cita ha sido cancelada. Si deseas agendar una nueva, escríbeme cuando quieras.",
+        "Listo, cancelamos tu cita. Cuando quieras agendar otra, aquí estoy.",
+    ],
+    "out_of_scope": [
+        "Solo puedo ayudarte con turnos y consultas de {tenant_name} 🙏 ¿Quieres agendar una cita o tienes una pregunta sobre nuestros servicios?",
+        "Ando enfocado solo en agendamiento y consultas de {tenant_name} 😅 ¿Te ayudo a reservar o tienes una duda sobre el negocio?",
+    ],
 }
 
 
@@ -100,7 +159,8 @@ class ConversationStateMachine:
         staff_name: str = "",
         **kwargs,
     ) -> str:
-        template = STATE_PROMPTS.get(state, "¿En qué más puedo ayudarte?")
+        variants = STATE_PROMPTS.get(state, ["¿En qué más puedo ayudarte?"])
+        template = random.choice(variants)
         welcome_message = welcome_message or f"Hola, soy el asistente virtual de {tenant_name} 👋"
         return template.format(
             tenant_name=tenant_name,

@@ -129,3 +129,30 @@ class TestCollectingStaffPrompt:
         sm = ConversationStateMachine()
         prompt = sm.get_prompt("collecting_staff", staff_options="Carla, Diego")
         assert "Carla, Diego" in prompt
+
+
+class TestPromptVariants:
+    def setup_method(self):
+        self.sm = ConversationStateMachine()
+
+    def test_collecting_service_variants_all_contain_services_placeholder(self):
+        for _ in range(20):
+            prompt = self.sm.get_prompt("collecting_service", services="baño, corte")
+            assert "baño, corte" in prompt
+
+    def test_collecting_name_variants_all_mention_nombre(self):
+        for _ in range(20):
+            prompt = self.sm.get_prompt("collecting_name")
+            assert "nombre" in prompt.lower()
+
+    def test_datetime_missing_time_prompt_includes_date_display(self):
+        prompt = self.sm.get_prompt("collecting_datetime_missing_time", date_display="5 de agosto")
+        assert "5 de agosto" in prompt
+
+    def test_datetime_missing_date_prompt_includes_time_display(self):
+        prompt = self.sm.get_prompt("collecting_datetime_missing_date", time_display="10:00")
+        assert "10:00" in prompt
+
+    def test_out_of_scope_prompt_includes_tenant_name(self):
+        prompt = self.sm.get_prompt("out_of_scope", tenant_name="Barbería Demo")
+        assert "Barbería Demo" in prompt

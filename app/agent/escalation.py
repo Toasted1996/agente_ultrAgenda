@@ -1,5 +1,9 @@
+import logging
+
 from app.messaging.base import BaseMessenger
 from app.booking import BookingRepository
+
+logger = logging.getLogger(__name__)
 
 
 class EscalationHandler:
@@ -23,7 +27,17 @@ class EscalationHandler:
         )
 
         if escalation_contact and escalation_contact.lstrip("+").isdigit():
-            await self._messenger.send_message(
-                int(escalation_contact.lstrip("+")),
-                f"⚠️ *Escalación requerida*\nMotivo: {reason}\n\n{conversation_summary}",
-            )
+            # WhatsApp rechaza texto libre fuera de la ventana de 24h. Si el DM
+            # al dueño falla, la fila en `notifications` (creada arriba) sigue
+            # siendo la fuente de verdad que muestra la app móvil: no se debe
+            # romper el flujo del cliente ni provocar un reintento del webhook.
+            try:
+                await self._messenger.send_message(
+                    int(escalation_contact.lstrip("+")),
+                    f"⚠️ *Escalación requerida*\nMotivo: {reason}\n\n{conversation_summary}",
+                )
+            except Exception:
+                logger.warning(
+                    "No se pudo notificar por WhatsApp al contacto de escalación",
+                    exc_info=True,
+                )
