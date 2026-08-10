@@ -29,10 +29,6 @@ APPOINTMENT_FIELDS = {
 MAX_RETRIES_BEFORE_ESCALATION = 3
 # Campos que nunca se guardan en claro en conversations.context_json
 SENSITIVE_FIELDS = ("rut", "phone", "email")
-CONFIG_ERROR_MESSAGE = (
-    "Hay un problema de configuración de mi lado 🙏 Por favor contacta "
-    "directamente al negocio."
-)
 DATETIME_FORMAT = "%Y-%m-%d %H:%M"
 DEFAULT_TIMEZONE = "America/Santiago"
 
@@ -97,7 +93,9 @@ class AgentCore:
             niche_cfg = get_effective_config(self._business)
         except Exception:
             logger.exception(f"[business={business_id}] Configuración del negocio inválida")
-            await self._messenger.send_message(incoming.user_id, CONFIG_ERROR_MESSAGE)
+            await self._messenger.send_message(
+                incoming.user_id, self._state_machine.get_prompt("config_error", tenant_name=self._business["name"]),
+            )
             return
 
         client = self._booking.get_or_create_client(
@@ -359,7 +357,7 @@ class AgentCore:
             logger.exception(
                 f"[business={self._business['id']}] Horario del negocio mal configurado"
             )
-            return CONFIG_ERROR_MESSAGE
+            return self._state_machine.get_prompt("config_error", tenant_name=self._business["name"])
 
         tz = self._timezone()
         business_id = self._business["id"]
@@ -397,7 +395,7 @@ class AgentCore:
             tz=tz,
         )
         if not slots:
-            return "No encontré horarios disponibles cercanos a esa fecha 😕 ¿Quieres intentar con otro día?"
+            return self._state_machine.get_prompt("no_slots")
 
         suggestions = ", ".join(s.strftime("%d/%m %H:%M") for s in slots)
         return f"Para esa hora no tengo espacio, pero sí tengo disponible: {suggestions} ¿te sirve alguno?"
@@ -467,7 +465,7 @@ class AgentCore:
         return name
 
     def _build_faq_response(self, niche_cfg: dict) -> str:
-        lines = [f"ℹ️ Información de {self._business['name']}\n"]
+        lines = [self._state_machine.get_prompt("faq_intro", tenant_name=self._business["name"])]
 
         if niche_cfg.get("address"):
             lines.append(f"📍 Dirección: {niche_cfg['address']}")

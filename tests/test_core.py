@@ -433,3 +433,49 @@ async def test_collecting_datetime_date_then_time_combines_into_datetime_str():
     update_call = booking.update_conversation.call_args
     saved_context = update_call[0][2]
     assert saved_context["datetime_str"] == "2026-08-05 10:00"
+
+
+@pytest.mark.asyncio
+async def test_faq_response_uses_faq_intro_variant():
+    mock_llm = AsyncMock()
+    mock_llm.chat = AsyncMock(return_value=LLMResponse(content='{"intent": "FAQ_QUERY"}', raw={}))
+    mock_messenger = AsyncMock()
+
+    core, booking = make_core_with_mocked_booking(mock_llm, mock_messenger)
+    incoming = IncomingMessage(user_id=56912345678, text="¿Cuál es la dirección?", tenant_bot_token="")
+    await core.handle(incoming)
+
+    sent_text = mock_messenger.send_message.call_args[0][1]
+    assert "ℹ️ Información" in sent_text
+    assert FAKE_BUSINESS["name"] in sent_text
+
+
+@pytest.mark.asyncio
+async def test_no_slots_message_comes_from_state_prompts_variants():
+    from app.agent.state import STATE_PROMPTS
+
+    mock_llm = AsyncMock()
+    mock_llm.chat = AsyncMock(side_effect=[
+        LLMResponse(content='{"intent": "SCHEDULE_APPOINTMENT"}', raw={}),
+        LLMResponse(
+            content='{"date_str": "2026-08-10", "time_str": "10:00", "service": null, "pet_name": null, "rut": null, "phone": null, "email": null, "name": null, "reason": null}',
+            raw={},
+        ),
+    ])
+    mock_messenger = AsyncMock()
+
+    conv = {
+        **FAKE_CONVERSATION,
+        "state": "collecting_datetime",
+        "context_json": {"service": "corte clásico", "staff_id": "any"},
+    }
+    core, booking = make_core_with_mocked_booking(mock_llm, mock_messenger, conversation_override=conv)
+
+    with patch("app.agent.core.find_available_slots_supabase", return_value=[]):
+        incoming = IncomingMessage(
+            user_id=56912345678, text="2026-08-10 10:00", tenant_bot_token="",
+        )
+        await core.handle(incoming)
+
+    sent_text = mock_messenger.send_message.call_args[0][1]
+    assert sent_text in STATE_PROMPTS["no_slots"]
