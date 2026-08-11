@@ -1,49 +1,52 @@
-# Agente Multi-Tenant de Agendamiento
+# Agente de Agendamiento por WhatsApp — Barbería UltrAgenda
 
-Agente conversacional en Telegram que permite a **cualquier negocio que agenda horas** (barberías, veterinarias, dentistas, peluquerías caninas, salones de belleza, etc.) gestionar citas automáticamente vía chat.
+Agente conversacional que atiende por **WhatsApp** (Meta Cloud API) a los clientes de una barbería, agenda citas en tiempo real y las inserta directamente en el Supabase de la app móvil [UltrAgenda](https://github.com/Toasted1996/ultrAgenda_App) — sin backend intermedio ni sincronización manual.
 
 ---
 
 ## ¿Qué hace este proyecto?
 
-- Un cliente escribe por Telegram al bot del negocio
-- El agente conversa con el cliente, recopila su nombre, datos de contacto y preferencia de hora
-- Verifica disponibilidad en Google Calendar y crea la cita automáticamente
-- Envía recordatorios automáticos antes de la cita
-- Si no puede resolver algo, escala a un humano del negocio
+- Un cliente le escribe por WhatsApp al número del negocio.
+- El agente conversa con el cliente en español (tono cercano, chileno-coloquial), recopila el servicio, el barbero preferido (o "cualquiera"), la fecha/hora, y —si es la primera vez— sus datos de identidad (nombre, RUT, teléfono, correo, con consentimiento explícito).
+- Verifica disponibilidad en tiempo real contra la tabla `appointments` de Supabase y crea la cita.
+- La cita aparece al instante en la app móvil del dueño, vía Realtime — sin que nadie del negocio tipee nada.
+- Si el cliente pide hablar con una persona, o el agente no logra capturar un dato tras varios intentos, escala al dueño del negocio (WhatsApp Message Template + notificación en la app).
+- El cliente puede pedir "eliminar mis datos" en cualquier momento y el agente anonimiza su registro.
 
-Todo esto funciona para **múltiples negocios simultáneamente** (multi-tenant): cada negocio tiene su propio bot de Telegram y sus propios clientes, aislados entre sí.
+Alcance actual: **un solo negocio** (la barbería semilla de UltrAgenda, nicho `barbershop`), pensado para correr localmente contra el Supabase real vía ngrok — no hay onboarding multi-negocio en este repo.
 
 ---
 
 ## Arquitectura
 
 ```
-Telegram (usuario) ──► FastAPI webhook ──► AgentCore
-                                               │
-                      ┌────────────────────────┼───────────────────────┐
-                      ▼                        ▼                       ▼
-               IntentClassifier          EntityExtractor      StateMachine
-                      │                        │
-                      └──────────┬─────────────┘
-                                 ▼
-                            OllamaLLM (llama3.2 local)
-                                 │
-                    ┌────────────┼────────────┐
-                    ▼            ▼            ▼
-              Supabase    GoogleCalendar   TelegramMessenger
+WhatsApp (cliente) ──► Meta Cloud API ──► FastAPI webhook ──► AgentCore
+                                                                   │
+                              ┌────────────────────────────────────┼───────────────────────┐
+                              ▼                                    ▼                        ▼
+                       IntentClassifier                    EntityExtractor          ConversationStateMachine
+                              │                                    │
+                              └──────────────────┬─────────────────┘
+                                                  ▼
+                                            OllamaLLM (llama3.2, local)
+                                                  │
+                              ┌───────────────────┼───────────────────┐
+                              ▼                   ▼                   ▼
+                     BookingRepository    availability.py     WhatsAppMessenger
+                   (Supabase UltrAgenda)  (slots contra          (Graph API:
+                                            `appointments`)      texto + templates)
 ```
 
-**4 capas de abstracción independientes:**
+**Capas de abstracción:**
 
 | Capa | Abstracción | Implementación actual |
 |---|---|---|
-| Mensajería | `BaseMessenger` | Telegram |
-| LLM | `BaseLLM` | Ollama (llama3.2) |
-| Calendario | `BaseCalendar` | Google Calendar |
-| Base de datos | Supabase SDK | PostgreSQL + RLS |
+| Mensajería | `BaseMessenger` | `WhatsAppMessenger` (Meta Cloud API) — `TelegramMessenger` queda como código legacy, sin usar |
+| LLM | `BaseLLM` | Ollama (llama3.2, local) |
+| Disponibilidad | — | Cálculo directo contra `appointments` en Supabase (sin Google Calendar ni Cal.com) |
+| Base de datos | `BookingRepository` | Supabase de UltrAgenda (Postgres + RLS), acceso vía service_role key |
 
-Agregar WhatsApp o cambiar a GPT-4 solo requiere una nueva clase, sin tocar la lógica del agente.
+El agente nunca genera texto libre con el LLM hacia el cliente: el LLM solo produce JSON estructurado (intención, entidades) validado contra un schema fijo. Todo el texto que llega al cliente es una de varias variantes pre-escritas (`STATE_PROMPTS`), elegida al azar — así se evita tanto la injection de prompts como respuestas robóticas repetitivas.
 
 ---
 
@@ -52,190 +55,123 @@ Agregar WhatsApp o cambiar a GPT-4 solo requiere una nueva clase, sin tocar la l
 | Tecnología | Uso |
 |---|---|
 | Python 3.11+ | Lenguaje base |
-| FastAPI | Servidor webhook |
-| Supabase (PostgreSQL) | Base de datos multi-tenant con RLS |
-| Ollama + llama3.2 | LLM local (clasificación y extracción) |
-| python-telegram-bot 21.x | Mensajería |
-| cryptography (Fernet) | Cifrado PII (RUT, teléfono, email) |
-| APScheduler | Recordatorios automáticos |
-| ngrok | Túnel para webhook en desarrollo |
-| pytest + pytest-asyncio | Tests |
+| FastAPI + uvicorn | Servidor webhook |
+| Supabase (`supabase-py`) | Base de datos de UltrAgenda — acceso con service_role key |
+| Ollama + llama3.2 | LLM local (clasificación de intención y extracción de entidades) |
+| httpx | Cliente HTTP para la Graph API de WhatsApp |
+| cryptography (Fernet) | Cifrado de PII (RUT, teléfono, email) |
+| APScheduler | Scheduler de background (recordatorios — actualmente desconectado, ver abajo) |
+| ngrok | Túnel para exponer el webhook en desarrollo local |
+| pytest + pytest-asyncio | Tests (174 tests, TDD) |
 
 ---
 
-## Nichos soportados
+## Flujo de conversación
 
-| Nicho | `niche` value | Requiere entidad (mascota/paciente) |
-|---|---|---|
-| Peluquería Canina | `grooming` | Sí (mascota) |
-| Veterinaria | `veterinary` | Sí (mascota) |
-| Guardería de mascotas | `boarding` | Sí (mascota) |
-| Barbería | `barbershop` | No |
-| Centro de Estética | `cosmetics` | No |
-| Centro Odontológico | `dental` | No |
-| Salón de Belleza | `salon` | No |
-| Centro Médico | `medical` | No |
+```
+Cliente: Hola
+Bot:     Hola, soy el asistente de Barbería Demo 👋
+         Antes de continuar necesito tu autorización...
+         ¿Aceptas? Responde SÍ para continuar.
+
+Cliente: Sí
+Bot:     Dale, veamos qué te hacemos 💈 ¿Cuál de estos te acomoda?
+         • corte clásico ($8.000)
+         • corte + barba ($12.000)
+         • afeitado ($6.000)
+         • corte infantil ($6.000)
+
+Cliente: corte clásico
+Bot:     ¿Con quién prefieres tu cita? Carla / Diego
+         (Puedes responder "cualquiera" si no tienes preferencia)
+
+Cliente: cualquiera
+Bot:     Genial 🙌 ¿Para qué fecha y hora te gustaría la cita?
+
+Cliente: mañana a las 11
+Bot:     Dale, esto quedaría así:
+         📋 Servicio: corte clásico
+         👤 Con: Diego Soto
+         📅 Fecha y hora: 2026-08-11 11:00
+         ¿Lo dejamos así? Responde SÍ o NO.
+
+Cliente: sí
+Bot:     ✅ ¡Tu cita está agendada! ¿Hay algo más en que pueda ayudarte?
+```
+
+Ese mismo intercambio inserta una fila real en `appointments` — la app móvil la muestra de inmediato.
 
 ---
 
-## Estado de Implementación
-
-| Tarea | Componente | Estado |
-|---|---|---|
-| Tarea 1 | Estructura de directorios, dependencias, git | ✅ Completada |
-| Tarea 2 | `config/settings.py` + fixtures de test | ✅ Completada |
-| Tarea 3 | Schema Supabase + `app/db.py` | ✅ Completada |
-| Tarea 4 | Cifrado Fernet + validación webhook + rate limiter | ✅ Completada |
-| Tarea 5 | Capa de mensajería Telegram + FastAPI | ✅ Completada |
-| Tarea 6 | Capa LLM (OllamaLLM) + configuración de nichos | ✅ Completada |
-| Tarea 7 | Google Calendar + Cal.com | ✅ Completada |
-| Tarea 8 | Clasificador de intenciones + extractor de entidades | ✅ Completada |
-| Tarea 9 | Máquina de estados + AgentCore (orquestador) | ✅ Completada |
-| Tarea 10 | Notificaciones y recordatorios automáticos | ✅ Completada |
-| Tarea 11 | ngrok + webhook + scripts de demo | ✅ Completada |
-
----
-
-## Demo en Vivo — Paso a Paso
+## Demo local — paso a paso
 
 ### Requisitos previos
+
 - Python 3.11+
 - [ngrok](https://ngrok.com/download) instalado y autenticado (`ngrok config add-authtoken <tu_token>`)
-- Cuenta en [Supabase](https://supabase.com) con proyecto creado
-- Bot de Telegram creado con [@BotFather](https://t.me/BotFather)
 - [Ollama](https://ollama.com) instalado con `llama3.2` (`ollama pull llama3.2`)
-
----
+- Acceso al proyecto Supabase de UltrAgenda (service_role key)
+- Una app de WhatsApp Business en Meta for Developers, con un número de prueba
 
 ### 1. Configurar el entorno
 
 ```bash
-# Instalar dependencias
 python -m venv venv
-venv\Scripts\activate
+venv\Scripts\activate        # Windows
 pip install -r requirements.txt
 
-# Generar claves de seguridad
-python scripts/generate_keys.py
-# → Copia FERNET_ENCRYPTION_KEY y TELEGRAM_SECRET_TOKEN al .env
+copy .env.example .env
 ```
 
-Edita `.env` con tus valores reales:
-```env
-TELEGRAM_BOT_TOKEN=<token de @BotFather>
-TELEGRAM_SECRET_TOKEN=<generado con generate_keys.py>
-SUPABASE_URL=https://tu-proyecto.supabase.co
-SUPABASE_KEY=<anon key de Supabase>
-FERNET_ENCRYPTION_KEY=<generado con generate_keys.py>
-OLLAMA_BASE_URL=http://localhost:11434
-OLLAMA_MODEL=llama3.2
-```
+Completar `.env` con valores reales (ver tabla de variables más abajo).
 
----
-
-### 2. Inicializar la base de datos
-
-1. Ir a Supabase → SQL Editor
-2. Pegar el contenido de `db/schema.sql`
-3. Ejecutar
-
----
-
-### 3. Crear el tenant de demo
-
-```bash
-python scripts/add_demo_tenant.py
-```
-
----
-
-### 4. Levantar el servidor y ngrok (terminales separadas)
+### 2. Levantar los servicios (terminales separadas)
 
 **Terminal 1 — Ollama:**
 ```bash
 ollama run llama3.2
 ```
 
-**Terminal 2 — FastAPI:**
+**Terminal 2 — FastAPI** (sin `--reload` si vas a probar contra WhatsApp real — ver nota):
 ```bash
-uvicorn main:app --port 8000 --reload
+uvicorn main:app --port 8000
 ```
 
 **Terminal 3 — ngrok:**
 ```bash
 ngrok http 8000
-# Copia la URL pública: https://abc123.ngrok-free.app
+# Copia la URL pública: https://xxxx.ngrok-free.app (o tu dominio fijo si tenés uno)
 ```
+
+> **Nota:** evitá `--reload` mientras probás contra un número de WhatsApp real. Cualquier archivo que cambie dentro del proyecto (incluyendo logs, si redirigís stdout a un archivo dentro del repo) puede disparar una recarga que corta una petición a mitad de camino.
+
+### 3. Registrar el webhook en Meta for Developers
+
+En tu app de Meta → WhatsApp → Configuration → Webhook:
+- **Callback URL:** `https://tu-url-de-ngrok/webhook/whatsapp`
+- **Verify token:** el mismo valor que pusiste en `WHATSAPP_VERIFY_TOKEN`
+- Suscribite al campo `messages`.
+
+### 4. ¡Probar!
+
+Escribile "Hola" al número de WhatsApp de prueba. El flujo de la sección anterior debería arrancar solo.
 
 ---
 
-### 5. Registrar el webhook en Telegram
+## Escalación al dueño (WhatsApp Message Template)
 
-```bash
-python scripts/setup_webhook.py https://abc123.ngrok-free.app
-# ✅ Webhook registrado exitosamente
-```
+WhatsApp Business Cloud API rechaza mensajes de texto libre iniciados por el negocio fuera de una ventana de 24h desde el último mensaje del destinatario. Por eso, la notificación al dueño cuando hay una escalación usa un **Message Template** en vez de texto libre.
 
----
+Antes de que esto funcione en la práctica, hay que crear y aprobar el template en Meta Business Manager → WhatsApp Manager → Message Templates:
 
-### 6. ¡Probar!
+| Campo | Valor |
+|---|---|
+| Nombre | `escalacion_agente` (o el que configures en `WHATSAPP_ESCALATION_TEMPLATE_NAME`) |
+| Categoría | Utility |
+| Idioma | Spanish (`es`) |
+| Cuerpo | `⚠️ Atención requerida en {{1}}. Motivo: {{2}}. Revisa la conversación en la app.` |
 
-Abre tu bot en Telegram y escribe **"Hola"**.
-
-El agente debería responder solicitando autorización de datos. A partir de ahí la conversación fluye sola.
-
----
-
-### Flujo esperado de conversación (nicho: grooming)
-
-```
-Tú:     Hola
-Bot:    Hola, soy el asistente de PetShop Demo 👋
-        Antes de continuar necesito tu autorización...
-        ¿Aceptas? Responde SÍ para continuar.
-
-Tú:     Sí
-Bot:    ¿Cuál es tu nombre completo?
-
-Tú:     María González
-Bot:    ¿Cuál es tu RUT?
-
-...
-
-Tú:     Quiero el baño de mi perra Luna para el viernes a las 3
-Bot:    Perfecto, voy a agendar:
-        📋 Servicio: baño
-        🐾 Mascota: Luna
-        📅 Viernes a las 15:00
-        ¿Confirmas? SÍ o NO
-
-Tú:     Sí
-Bot:    ✅ ¡Tu cita está agendada!
-```
-
----
-
-## Instalación
-
-```bash
-# 1. Clonar y crear entorno virtual
-python -m venv venv
-venv\Scripts\activate   # Windows
-source venv/bin/activate  # Linux/Mac
-
-# 2. Instalar dependencias
-pip install -r requirements.txt
-
-# 3. Configurar variables de entorno
-copy .env.example .env
-# Editar .env con tus valores reales
-
-# 4. Ejecutar tests
-pytest -v
-
-# 5. Levantar servidor
-uvicorn main:app --port 8000 --reload
-```
+La aprobación de Meta puede tardar minutos a un par de días. Mientras no esté aprobado, el envío del template falla silenciosamente (se loguea, no rompe el flujo del cliente) — la fila en `notifications` sigue siendo la fuente de verdad que ve la app móvil.
 
 ---
 
@@ -243,75 +179,40 @@ uvicorn main:app --port 8000 --reload
 
 | Variable | Descripción | Obligatoria |
 |---|---|---|
-| `TELEGRAM_BOT_TOKEN` | Token del bot de Telegram (@BotFather) | Sí |
-| `TELEGRAM_SECRET_TOKEN` | Token secreto para validar webhooks | Sí |
-| `SUPABASE_URL` | URL del proyecto Supabase | Sí |
-| `SUPABASE_KEY` | Clave anon/service de Supabase | Sí |
-| `FERNET_ENCRYPTION_KEY` | Clave Fernet para cifrar PII | Sí |
-| `OLLAMA_BASE_URL` | URL de Ollama (default: localhost:11434) | No |
-| `OLLAMA_MODEL` | Modelo Ollama (default: llama3.2) | No |
-| `NGROK_AUTH_TOKEN` | Token de ngrok para desarrollo | No |
-| `RATE_LIMIT_PER_MINUTE` | Límite de mensajes por minuto (default: 10) | No |
-
----
-
-## Configuración de Calendarios
-
-El sistema soporta dos proveedores de calendario. Cada tenant elige uno al registrarse.
-
-### Google Calendar
-
-1. Ir a [Google Cloud Console](https://console.cloud.google.com)
-2. Crear proyecto → habilitar **Google Calendar API**
-3. Crear credenciales OAuth 2.0 → Desktop App → descargar `credentials.json`
-4. Ejecutar el script de autorización (una sola vez, abre el navegador):
-
-```python
-# scripts/setup_google_auth.py
-from google_auth_oauthlib.flow import InstalledAppFlow
-import json
-
-flow = InstalledAppFlow.from_client_secrets_file(
-    "credentials.json",
-    scopes=["https://www.googleapis.com/auth/calendar"]
-)
-creds = flow.run_local_server(port=0)
-print(json.dumps({
-    "token": creds.token,
-    "refresh_token": creds.refresh_token,
-    "token_uri": creds.token_uri,
-    "client_id": creds.client_id,
-    "client_secret": creds.client_secret,
-}))
-```
-
-5. El JSON impreso se cifra con Fernet y se guarda en `calendar_integrations` (campo `credentials_encrypted`)
-
-### Cal.com
-
-1. Crear cuenta en [cal.com](https://cal.com) (plan gratuito)
-2. Ir a **Settings → Developer → API Keys** → generar API key
-3. Crear un **Event Type** (ej: "Consulta 30 min") → copiar el ID numérico
-4. Guardar `api_key` y `event_type_id` en `calendar_integrations`
-
----
-
-## Seguridad y privacidad
-
-- **Cifrado Fernet** (`FernetCipher`): RUT, teléfono y email se cifran con AES-128 antes de guardar en Supabase. La clave nunca toca la BD.
-- **Validación HMAC** (`WebhookValidator`): cada webhook de Telegram es verificado con firma SHA-256 — mensajes falsos son rechazados con HTTP 403.
-- **Rate limiting** (`RateLimiter`): máximo configurable de mensajes por minuto por usuario (default: 10). Límites independientes por usuario.
-- **Row Level Security**: cada tenant solo puede acceder a sus propios datos (políticas Supabase).
-- **Consentimiento explícito**: el bot solicita autorización antes de guardar cualquier dato personal.
-- **Derecho al olvido**: el usuario puede escribir "eliminar mis datos" y el agente anonimiza su registro en la BD.
+| `WHATSAPP_BUSINESS_ID` | UUID del negocio en el Supabase de UltrAgenda | Sí |
+| `WHATSAPP_ACCESS_TOKEN` | Token de acceso de Meta for Developers | Sí |
+| `WHATSAPP_PHONE_NUMBER_ID` | ID del número de WhatsApp de prueba | Sí |
+| `WHATSAPP_APP_SECRET` | App Secret de Meta, usado para validar la firma HMAC del webhook | Sí |
+| `WHATSAPP_VERIFY_TOKEN` | Token elegido por vos, usado en la verificación GET del webhook | Sí |
+| `WHATSAPP_ESCALATION_TEMPLATE_NAME` | Nombre del Message Template para escalaciones | No (default: `escalacion_agente`) |
+| `WHATSAPP_ESCALATION_TEMPLATE_LANG` | Código de idioma del template | No (default: `es`) |
+| `SUPABASE_URL` | URL del proyecto Supabase de UltrAgenda | Sí |
+| `SUPABASE_KEY` | **service_role key** (no la anon key) — el agente bypasea RLS deliberadamente | Sí |
+| `FERNET_ENCRYPTION_KEY` | Clave Fernet para cifrar RUT/teléfono/email | Sí |
+| `OLLAMA_BASE_URL` | URL de Ollama | No (default: `http://localhost:11434`) |
+| `OLLAMA_MODEL` | Modelo de Ollama | No (default: `llama3.2`) |
+| `NGROK_AUTH_TOKEN` | Token de ngrok | No |
+| `RATE_LIMIT_PER_MINUTE` | Límite de mensajes por minuto por usuario | No (default: `10`) |
 
 ### Cómo generar la clave Fernet
 
 ```python
 from cryptography.fernet import Fernet
 print(Fernet.generate_key().decode())
-# Copiar el resultado en .env como FERNET_ENCRYPTION_KEY=<resultado>
 ```
+
+---
+
+## Seguridad y privacidad
+
+- **Cifrado Fernet** (`FernetCipher`): RUT, teléfono y email se cifran antes de guardar en Supabase — nunca en texto plano, ni siquiera en `conversations.context_json`.
+- **Validación HMAC del webhook** (`WhatsAppWebhookValidator`): cada petición de Meta se verifica contra la firma `X-Hub-Signature-256` con el App Secret — peticiones falsas se rechazan con HTTP 403.
+- **Identificación por hash**: el número de WhatsApp del cliente se matchea vía `whatsapp_phone_hash` (SHA-256), nunca descifrando el teléfono almacenado.
+- **Rate limiting** (`RateLimiter`): máximo configurable de mensajes por minuto por usuario.
+- **Row Level Security**: el agente usa la service_role key (bypasea RLS deliberadamente, como un servicio de backend confiable), pero toda tabla nueva tiene RLS habilitado para el resto de la app.
+- **Consentimiento explícito**: el bot pide autorización antes de guardar cualquier dato personal.
+- **Derecho al olvido**: el cliente puede escribir "eliminar mis datos" y el agente anonimiza su registro.
+- **Defensa contra prompt injection**: el LLM nunca genera texto libre hacia el cliente — solo JSON validado contra un schema fijo; un intento de injection que rompa el formato esperado cae a un fallback seguro.
 
 ---
 
@@ -320,19 +221,31 @@ print(Fernet.generate_key().decode())
 ```
 Full_mascotas_demo/
 ├── app/
-│   ├── messaging/         # Capa de mensajería (Telegram, etc.)
-│   ├── llm/               # Capa LLM (Ollama, etc.)
-│   ├── calendar/          # Capa de calendario (Google, Calendly)
-│   ├── agent/             # Lógica del agente (intent, entities, state, core)
-│   ├── notifications/     # Recordatorios automáticos
-│   └── security/          # Cifrado Fernet + validación webhook
+│   ├── messaging/
+│   │   ├── whatsapp.py       # WhatsAppMessenger (Graph API: texto + templates)
+│   │   └── telegram.py       # Legacy, sin usar
+│   ├── llm/                  # Capa LLM (Ollama)
+│   ├── calendar/
+│   │   ├── availability.py   # Slots disponibles contra `appointments` (Supabase)
+│   │   └── business_hours.py
+│   ├── agent/
+│   │   ├── core.py           # AgentCore — orquestador principal
+│   │   ├── state.py          # Máquina de estados + STATE_PROMPTS (variantes de copy)
+│   │   ├── intent.py         # Clasificador de intención
+│   │   ├── entities.py       # Extractor de entidades
+│   │   ├── staff_selection.py
+│   │   ├── escalation.py     # Escalación al dueño (Message Template)
+│   │   └── dates_es.py       # Formateo de fechas en español
+│   ├── booking.py            # BookingRepository — acceso al Supabase de UltrAgenda
+│   ├── notifications/        # Scheduler de recordatorios (desconectado, ver nota abajo)
+│   └── security/             # Cifrado Fernet + validación de webhook + rate limiter
 ├── config/
-│   └── settings.py        # Variables de entorno con Pydantic Settings
+│   └── settings.py           # Variables de entorno (Pydantic Settings)
 ├── data/
-│   └── niche_config.py    # Configuración por nicho de negocio
-├── db/
-│   └── schema.sql         # Schema SQL para Supabase
-├── tests/                 # Suite de tests TDD
-├── main.py                # Entry point FastAPI
+│   └── niche_config.py       # Configuración por nicho de negocio
+├── tests/                    # Suite de tests TDD (pytest + pytest-asyncio)
+├── main.py                   # Entry point FastAPI — endpoints /webhook/whatsapp y /health
 └── requirements.txt
 ```
+
+> **Nota sobre recordatorios:** `app/notifications/scheduler.py` todavía apunta al esquema antiguo (`tenant_id`/`client_telegram_id`) y no al `reminders` de UltrAgenda — el job está intencionalmente desconectado en `main.py` hasta que se migre. El mensaje de confirmación de cita ya no promete recordatorios automáticos.
