@@ -21,12 +21,26 @@ class FernetCipher:
 
 class WebhookValidator:
     def __init__(self, secret_token: str):
-        # Telegram firma con HMAC-SHA256 usando SHA256(secret_token) como clave
-        self._key = hashlib.sha256(secret_token.encode()).digest()
+        # Telegram envía el secret_token tal cual en el header
+        # X-Telegram-Bot-Api-Secret-Token (no es un HMAC del body)
+        self._secret_token = secret_token
 
     def is_valid(self, body: bytes, signature: str) -> bool:
-        expected = hmac.new(self._key, body, hashlib.sha256).hexdigest()
-        return hmac.compare_digest(expected, signature)
+        return hmac.compare_digest(self._secret_token, signature)
+
+
+class WhatsAppWebhookValidator:
+    def __init__(self, app_secret: str):
+        # Meta firma cada webhook con HMAC-SHA256 del body usando el App
+        # Secret, en el header X-Hub-Signature-256 con formato "sha256=<hex>"
+        self._app_secret = app_secret
+
+    def is_valid(self, body: bytes, signature_header: str) -> bool:
+        if not signature_header.startswith("sha256="):
+            return False
+        received_hash = signature_header[len("sha256="):]
+        expected_hash = hmac.new(self._app_secret.encode(), body, hashlib.sha256).hexdigest()
+        return hmac.compare_digest(expected_hash, received_hash)
 
 
 class RateLimiter:

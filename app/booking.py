@@ -1,0 +1,136 @@
+import hashlib
+from datetime import datetime, timezone
+from app.db import get_db_client
+from app.security.middleware import FernetCipher
+from config.settings import get_settings
+
+
+def hash_whatsapp_phone(phone: str) -> str:
+    return hashlib.sha256(phone.encode()).hexdigest()
+
+
+class BookingRepository:
+    def __init__(self):
+        self._db = get_db_client()
+        settings = get_settings()
+        self._cipher = FernetCipher(key=settings.fernet_encryption_key)
+
+    def get_business(self, business_id: str) -> dict:
+        result = self._db.table("businesses").select("*").eq("id", business_id).execute()
+        return result.data[0] if result.data else None
+
+    def list_staff(self, business_id: str) -> list[dict]:
+        result = self._db.table("staff").select("*").eq("business_id", business_id).execute()
+        return result.data
+
+    def get_or_create_client(self, business_id: str, whatsapp_phone: str, display_name: str = "") -> dict:
+        phone_hash = hash_whatsapp_phone(whatsapp_phone)
+        result = (
+            self._db.table("clients").select("*")
+            .eq("business_id", business_id)
+            .eq("whatsapp_phone_hash", phone_hash)
+            .execute()
+        )
+        if result.data:
+            return result.data[0]
+
+        new_client = {
+            "business_id": business_id,
+            "full_name": display_name or "Cliente WhatsApp",
+            "whatsapp_phone_hash": phone_hash,
+            "phone_encrypted": self._cipher.encrypt(whatsapp_phone),
+        }
+        return self._db.table("clients").insert(new_client).execute().data[0]
+
+    def register_consent(self, client_id: str) -> None:
+        self._db.table("clients").update({
+            "consent_accepted_at": datetime.now(timezone.utc).isoformat(),
+            "consent_version": "1.0",
+        }).eq("id", client_id).execute()
+
+    def persist_identity(
+        self,
+        client_id: str,
+        *,
+        name: str | None = None,
+        rut_encrypted: str | None = None,
+        phone_encrypted: str | None = None,
+        email_encrypted: str | None = None,
+    ) -> None:
+        """Actualiza los datos de identidad del cliente. Nunca toca
+        whatsapp_phone_hash — esa columna es la llave de reconocimiento
+        del cliente y solo se fija una vez, en get_or_create_client."""
+        updates = {}
+        if name:
+            updates["full_name"] = name
+        if rut_encrypted:
+            updates["rut_encrypted"] = rut_encrypted
+        if phone_encrypted:
+            updates["phone_encrypted"] = phone_encrypted
+        if email_encrypted:
+            updates["email_encrypted"] = email_encrypted
+        if updates:
+            self._db.table("clients").update(updates).eq("id", client_id).execute()
+
+    def anonymize_client(self, client_id: str) -> None:
+        self._db.table("clients").update({
+            "full_name": "ANONIMIZADO",
+            "rut_encrypted": None,
+            "phone_encrypted": None,
+            "email_encrypted": None,
+        }).eq("id", client_id).execute()
+
+    def get_or_create_conversation(self, business_id: str, client_id: str) -> dict:
+        result = (
+            self._db.table("conversations").select("*")
+            .eq("business_id", business_id)
+            .eq("client_id", client_id)
+            .execute()
+        )
+        if result.data:
+            return result.data[0]
+        new_conv = {
+            "business_id": business_id,
+            "client_id": client_id,
+            "state": "idle",
+            "context_json": {},
+        }
+        return self._db.table("conversations").insert(new_conv).execute().data[0]
+
+    def update_conversation(self, conversation_id: str, state: str, context: dict) -> None:
+        self._db.table("conversations").update({
+            "state": state,
+            "context_json": context,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }).eq("id", conversation_id).execute()
+
+    def create_appointment(
+        self,
+        *,
+        business_id: str,
+        staff_id: str,
+        client_id: str,
+        service_name: str,
+        price: int,
+        starts_at: datetime,
+        duration_minutes: int,
+    ) -> dict:
+        new_appointment = {
+            "business_id": business_id,
+            "staff_id": staff_id,
+            "client_id": client_id,
+            "service_name": service_name,
+            "price": price,
+            "starts_at": starts_at.isoformat(),
+            "duration_minutes": duration_minutes,
+            "status": "confirmed",
+        }
+        return self._db.table("appointments").insert(new_appointment).execute().data[0]
+
+    def create_escalation_notification(self, business_id: str, message: str, appointment_id: str | None = None) -> None:
+        self._db.table("notifications").insert({
+            "business_id": business_id,
+            "appointment_id": appointment_id,
+            "type": "escalation",
+            "message": message,
+        }).execute()

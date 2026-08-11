@@ -3,7 +3,6 @@ from config.settings import Settings
 
 def test_settings_loads_from_env():
     s = Settings()
-    assert s.telegram_bot_token == "test_token_123"
     assert s.supabase_url == "https://test.supabase.co"
     assert s.ollama_model == "llama3.2"
     assert s.rate_limit_per_minute == 10
@@ -13,3 +12,20 @@ def test_settings_defaults():
     s = Settings()
     assert s.ollama_base_url == "http://localhost:11434"
     assert s.ngrok_auth_token == ""
+    assert s.telegram_bot_token == ""
+    assert s.telegram_secret_token == ""
+
+
+def test_settings_has_whatsapp_config():
+    s = Settings()
+    assert s.whatsapp_business_id == "test-business-uuid"
+    assert s.whatsapp_access_token == "test_wa_token"
+    assert s.whatsapp_phone_number_id == "test_phone_number_id"
+    assert s.whatsapp_app_secret == "test_app_secret"
+    assert s.whatsapp_verify_token == "test_verify_token"
+
+
+def test_settings_has_escalation_template_defaults():
+    s = Settings()
+    assert s.whatsapp_escalation_template_name == "escalacion_agente"
+    assert s.whatsapp_escalation_template_lang == "es"

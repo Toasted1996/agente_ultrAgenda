@@ -4,12 +4,17 @@ from cryptography.fernet import Fernet
 TEST_FERNET_KEY = Fernet.generate_key().decode()
 
 TEST_ENV = {
-    "TELEGRAM_BOT_TOKEN": "test_token_123",
-    "TELEGRAM_SECRET_TOKEN": "test_secret_456",
+    "WHATSAPP_BUSINESS_ID": "test-business-uuid",
+    "WHATSAPP_ACCESS_TOKEN": "test_wa_token",
+    "WHATSAPP_PHONE_NUMBER_ID": "test_phone_number_id",
+    "WHATSAPP_APP_SECRET": "test_app_secret",
+    "WHATSAPP_VERIFY_TOKEN": "test_verify_token",
     "SUPABASE_URL": "https://test.supabase.co",
-    "SUPABASE_KEY": "test_key",
+    "SUPABASE_KEY": "test_service_role_key",
     "FERNET_ENCRYPTION_KEY": TEST_FERNET_KEY,
     "NGROK_AUTH_TOKEN": "",
+    "TELEGRAM_BOT_TOKEN": "",
+    "TELEGRAM_SECRET_TOKEN": "",
     "OLLAMA_BASE_URL": "http://localhost:11434",
     "OLLAMA_MODEL": "llama3.2",
     "RATE_LIMIT_PER_MINUTE": "10",

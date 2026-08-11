@@ -5,8 +5,15 @@ from functools import lru_cache
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 
-    telegram_bot_token: str
-    telegram_secret_token: str
+    telegram_bot_token: str = ""
+    telegram_secret_token: str = ""
+    whatsapp_business_id: str
+    whatsapp_access_token: str
+    whatsapp_phone_number_id: str
+    whatsapp_app_secret: str
+    whatsapp_verify_token: str
+    whatsapp_escalation_template_name: str = "escalacion_agente"
+    whatsapp_escalation_template_lang: str = "es"
     supabase_url: str
     supabase_key: str
     fernet_encryption_key: str

@@ -27,12 +27,12 @@ class TestFernetCipher:
 
 class TestWebhookValidator:
     def test_valid_signature_passes(self):
+        # Telegram envía el secret_token tal cual en el header
+        # X-Telegram-Bot-Api-Secret-Token (no es un HMAC del body)
         secret = "my_secret_token"
         body = b'{"message": "test"}'
-        secret_hash = hashlib.sha256(secret.encode()).digest()
-        sig = hmac.new(secret_hash, body, hashlib.sha256).hexdigest()
         validator = WebhookValidator(secret_token=secret)
-        assert validator.is_valid(body, sig) is True
+        assert validator.is_valid(body, secret) is True
 
     def test_invalid_signature_fails(self):
         validator = WebhookValidator(secret_token="real_secret")
@@ -55,3 +55,42 @@ class TestRateLimiter:
         limiter = RateLimiter(max_per_minute=1)
         limiter.allow("user_A")
         assert limiter.allow("user_B") is True
+
+
+class TestWhatsAppWebhookValidator:
+    def test_valid_signature_passes(self):
+        import hmac
+        import hashlib
+        from app.security.middleware import WhatsAppWebhookValidator
+
+        secret = "my_app_secret"
+        body = b'{"entry": []}'
+        expected_sig = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+
+        validator = WhatsAppWebhookValidator(app_secret=secret)
+        assert validator.is_valid(body, expected_sig) is True
+
+    def test_invalid_signature_fails(self):
+        from app.security.middleware import WhatsAppWebhookValidator
+
+        validator = WhatsAppWebhookValidator(app_secret="real_secret")
+        assert validator.is_valid(b'{"entry": []}', "sha256=firma_falsa") is False
+
+    def test_tampered_body_fails(self):
+        import hmac
+        import hashlib
+        from app.security.middleware import WhatsAppWebhookValidator
+
+        secret = "my_app_secret"
+        original_body = b'{"entry": []}'
+        sig_for_original = "sha256=" + hmac.new(secret.encode(), original_body, hashlib.sha256).hexdigest()
+
+        validator = WhatsAppWebhookValidator(app_secret=secret)
+        tampered_body = b'{"entry": [1]}'
+        assert validator.is_valid(tampered_body, sig_for_original) is False
+
+    def test_missing_sha256_prefix_fails(self):
+        from app.security.middleware import WhatsAppWebhookValidator
+
+        validator = WhatsAppWebhookValidator(app_secret="secret")
+        assert validator.is_valid(b"body", "no_tiene_prefijo") is False

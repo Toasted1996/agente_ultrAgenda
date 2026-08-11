@@ -89,10 +89,129 @@ Agregar WhatsApp o cambiar a GPT-4 solo requiere una nueva clase, sin tocar la l
 | Tarea 5 | Capa de mensajería Telegram + FastAPI | ✅ Completada |
 | Tarea 6 | Capa LLM (OllamaLLM) + configuración de nichos | ✅ Completada |
 | Tarea 7 | Google Calendar + Cal.com | ✅ Completada |
-| Tarea 8 | Clasificador de intenciones + extractor de entidades | ⏳ Pendiente |
-| Tarea 9 | Máquina de estados + AgentCore (orquestador) | ⏳ Pendiente |
-| Tarea 10 | Notificaciones y recordatorios automáticos | ⏳ Pendiente |
-| Tarea 11 | ngrok + webhook + demo en vivo | ⏳ Pendiente |
+| Tarea 8 | Clasificador de intenciones + extractor de entidades | ✅ Completada |
+| Tarea 9 | Máquina de estados + AgentCore (orquestador) | ✅ Completada |
+| Tarea 10 | Notificaciones y recordatorios automáticos | ✅ Completada |
+| Tarea 11 | ngrok + webhook + scripts de demo | ✅ Completada |
+
+---
+
+## Demo en Vivo — Paso a Paso
+
+### Requisitos previos
+- Python 3.11+
+- [ngrok](https://ngrok.com/download) instalado y autenticado (`ngrok config add-authtoken <tu_token>`)
+- Cuenta en [Supabase](https://supabase.com) con proyecto creado
+- Bot de Telegram creado con [@BotFather](https://t.me/BotFather)
+- [Ollama](https://ollama.com) instalado con `llama3.2` (`ollama pull llama3.2`)
+
+---
+
+### 1. Configurar el entorno
+
+```bash
+# Instalar dependencias
+python -m venv venv
+venv\Scripts\activate
+pip install -r requirements.txt
+
+# Generar claves de seguridad
+python scripts/generate_keys.py
+# → Copia FERNET_ENCRYPTION_KEY y TELEGRAM_SECRET_TOKEN al .env
+```
+
+Edita `.env` con tus valores reales:
+```env
+TELEGRAM_BOT_TOKEN=<token de @BotFather>
+TELEGRAM_SECRET_TOKEN=<generado con generate_keys.py>
+SUPABASE_URL=https://tu-proyecto.supabase.co
+SUPABASE_KEY=<anon key de Supabase>
+FERNET_ENCRYPTION_KEY=<generado con generate_keys.py>
+OLLAMA_BASE_URL=http://localhost:11434
+OLLAMA_MODEL=llama3.2
+```
+
+---
+
+### 2. Inicializar la base de datos
+
+1. Ir a Supabase → SQL Editor
+2. Pegar el contenido de `db/schema.sql`
+3. Ejecutar
+
+---
+
+### 3. Crear el tenant de demo
+
+```bash
+python scripts/add_demo_tenant.py
+```
+
+---
+
+### 4. Levantar el servidor y ngrok (terminales separadas)
+
+**Terminal 1 — Ollama:**
+```bash
+ollama run llama3.2
+```
+
+**Terminal 2 — FastAPI:**
+```bash
+uvicorn main:app --port 8000 --reload
+```
+
+**Terminal 3 — ngrok:**
+```bash
+ngrok http 8000
+# Copia la URL pública: https://abc123.ngrok-free.app
+```
+
+---
+
+### 5. Registrar el webhook en Telegram
+
+```bash
+python scripts/setup_webhook.py https://abc123.ngrok-free.app
+# ✅ Webhook registrado exitosamente
+```
+
+---
+
+### 6. ¡Probar!
+
+Abre tu bot en Telegram y escribe **"Hola"**.
+
+El agente debería responder solicitando autorización de datos. A partir de ahí la conversación fluye sola.
+
+---
+
+### Flujo esperado de conversación (nicho: grooming)
+
+```
+Tú:     Hola
+Bot:    Hola, soy el asistente de PetShop Demo 👋
+        Antes de continuar necesito tu autorización...
+        ¿Aceptas? Responde SÍ para continuar.
+
+Tú:     Sí
+Bot:    ¿Cuál es tu nombre completo?
+
+Tú:     María González
+Bot:    ¿Cuál es tu RUT?
+
+...
+
+Tú:     Quiero el baño de mi perra Luna para el viernes a las 3
+Bot:    Perfecto, voy a agendar:
+        📋 Servicio: baño
+        🐾 Mascota: Luna
+        📅 Viernes a las 15:00
+        ¿Confirmas? SÍ o NO
+
+Tú:     Sí
+Bot:    ✅ ¡Tu cita está agendada!
+```
 
 ---
 
