@@ -100,7 +100,7 @@ class AgentCore:
         except Exception:
             logger.exception(f"[business={business_id}] Configuración del negocio inválida")
             await self._messenger.send_message(
-                incoming.user_id, self._state_machine.get_prompt("config_error", tenant_name=self._business["name"]),
+                incoming.user_id, self._state_machine.get_prompt("config_error", tenant_name=self._business.get("name", "")),
             )
             return
 
@@ -365,7 +365,7 @@ class AgentCore:
             logger.exception(
                 f"[business={self._business['id']}] Horario del negocio mal configurado"
             )
-            return self._state_machine.get_prompt("config_error", tenant_name=self._business["name"])
+            return self._state_machine.get_prompt("config_error", tenant_name=self._business.get("name", ""))
 
         tz = self._timezone()
         business_id = self._business["id"]
