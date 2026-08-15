@@ -25,20 +25,21 @@ TEMPLATE_2H = (
 
 
 class ReminderScheduler:
-    def __init__(self, db, messenger: BaseMessenger):
+    def __init__(self, db):
         self._db = db
-        self._messenger = messenger
 
     def schedule(
         self,
-        tenant_id: str,
+        business_id: str,
         appointment_id: str,
-        client_telegram_id: int,
+        client_id: str,
         datetime_start: datetime,
-        tenant_name: str,
+        business_name: str,
         service: str,
         entity_name: Optional[str] = None,
     ) -> None:
+        """Crear filas en tabla `reminders` para recordatorios 24h y 2h antes.
+        La app móvil escucha Realtime y maneja notificaciones automáticamente."""
         time_str = datetime_start.strftime("%H:%M")
         entity_line = f"🐾 {entity_name}\n" if entity_name else ""
 
@@ -56,15 +57,14 @@ class ReminderScheduler:
         for reminder in reminders:
             send_at = (datetime_start - reminder["offset"]).isoformat()
             message = reminder["template"].format(
-                tenant_name=tenant_name,
+                tenant_name=business_name,
                 service=service,
                 entity_line=entity_line,
                 time=time_str,
             )
             self._db.table("reminders").insert({
-                "tenant_id": tenant_id,
+                "business_id": business_id,
                 "appointment_id": appointment_id,
-                "client_telegram_id": client_telegram_id,
                 "send_at": send_at,
                 "sent": False,
                 "message_template": message,
@@ -73,7 +73,8 @@ class ReminderScheduler:
         logger.info(f"Scheduled 2 reminders for appointment {appointment_id}")
 
     async def tick(self) -> None:
-        """Ejecutar pendientes cuyo send_at ya llegó. Llamar cada 5 minutos."""
+        """Marcar recordatorios como enviados cuyo send_at ya llegó.
+        La app móvil observa cambios en `sent` via Realtime."""
         now = datetime.now(timezone.utc).isoformat()
         result = (
             self._db.table("reminders")
@@ -85,13 +86,9 @@ class ReminderScheduler:
 
         for reminder in result.data:
             try:
-                await self._messenger.send_message(
-                    reminder["client_telegram_id"],
-                    reminder["message_template"],
-                )
                 self._db.table("reminders").update({"sent": True}).eq(
                     "id", reminder["id"]
                 ).execute()
-                logger.info(f"Reminder sent: {reminder['id']}")
+                logger.info(f"Reminder marked as sent: {reminder['id']}")
             except Exception as e:
-                logger.error(f"Failed to send reminder {reminder['id']}: {e}")
+                logger.error(f"Failed to mark reminder {reminder['id']}: {e}")

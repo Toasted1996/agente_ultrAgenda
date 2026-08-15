@@ -8,6 +8,8 @@ from app.security.middleware import WhatsAppWebhookValidator, RateLimiter
 from app.agent.core import AgentCore
 from app.llm.ollama import OllamaLLM
 from app.booking import BookingRepository
+from app.db import get_db_client
+from app.notifications.scheduler import ReminderScheduler
 from config.settings import get_settings
 
 logging.basicConfig(level=logging.INFO)
@@ -23,10 +25,24 @@ async def lifespan(app: FastAPI):
     _apscheduler.start()
     logger.info("Scheduler de recordatorios iniciado")
 
-    # Los recordatorios quedan desactivados: ReminderScheduler todavía apunta al
-    # esquema antiguo (tenant_id / client_telegram_id) y no al `reminders` de
-    # Supabase, así que el job solo fallaba cada 5 minutos. Volver a engancharlo
-    # cuando el scheduler esté migrado al esquema nuevo.
+    # Registrar job de recordatorios para el negocio configurado
+    try:
+        booking = BookingRepository()
+        business = booking.get_business(settings.whatsapp_business_id)
+        if business:
+            reminder_scheduler = ReminderScheduler(db=get_db_client())
+            _apscheduler.add_job(
+                reminder_scheduler.tick,
+                trigger="interval",
+                minutes=5,
+                id="reminders_whatsapp_business",
+                replace_existing=True,
+            )
+            logger.info("Job de recordatorios registrado (cada 5 minutos)")
+        else:
+            logger.warning(f"Negocio {settings.whatsapp_business_id} no encontrado")
+    except Exception as e:
+        logger.error(f"Error al registrar job de recordatorios: {e}")
 
     yield
     # Cierre limpio
