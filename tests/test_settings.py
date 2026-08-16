@@ -27,5 +27,5 @@ def test_settings_has_whatsapp_config():
 
 def test_settings_has_escalation_template_defaults():
     s = Settings()
-    assert s.whatsapp_escalation_template_name == "escalacion_agente"
+    assert s.whatsapp_escalation_template_name == "escalation_agent"
     assert s.whatsapp_escalation_template_lang == "es"

@@ -153,7 +153,7 @@ class TestWhatsAppMessenger:
             messenger = WhatsAppMessenger(access_token="fake_token", phone_number_id="123456")
             await messenger.send_template_message(
                 user_id=56987654321,
-                template_name="escalacion_agente",
+                template_name="escalation_agent",
                 language_code="es",
                 params=["Barbería Demo", "El cliente solicitó hablar con una persona"],
             )
@@ -164,7 +164,7 @@ class TestWhatsAppMessenger:
             sent_json = call_args[1]["json"]
             assert sent_json["to"] == "56987654321"
             assert sent_json["type"] == "template"
-            assert sent_json["template"]["name"] == "escalacion_agente"
+            assert sent_json["template"]["name"] == "escalation_agent"
             assert sent_json["template"]["language"]["code"] == "es"
             component = sent_json["template"]["components"][0]
             assert component["type"] == "body"
