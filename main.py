@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, HTTPException, Response
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from app.messaging.whatsapp import WhatsAppMessenger
-from app.security.middleware import WhatsAppWebhookValidator, RateLimiter
+from app.security.middleware import WhatsAppWebhookValidator, RateLimiter, FernetCipher
 from app.agent.core import AgentCore
 from app.llm.groq import GroqLLM
 from app.booking import BookingRepository
@@ -25,22 +25,23 @@ async def lifespan(app: FastAPI):
     _apscheduler.start()
     logger.info("Scheduler de recordatorios iniciado")
 
-    # Registrar job de recordatorios para el negocio configurado
+    # Registrar job de recordatorios — tick() resuelve el negocio y el
+    # cliente por cada reminder pendiente, así que un solo job cubre todos
+    # los negocios dados de alta, no uno fijo.
     try:
-        booking = BookingRepository()
-        business = booking.get_business(settings.whatsapp_business_id)
-        if business:
-            reminder_scheduler = ReminderScheduler(db=get_db_client())
-            _apscheduler.add_job(
-                reminder_scheduler.tick,
-                trigger="interval",
-                minutes=5,
-                id="reminders_whatsapp_business",
-                replace_existing=True,
-            )
-            logger.info("Job de recordatorios registrado (cada 5 minutos)")
-        else:
-            logger.warning(f"Negocio {settings.whatsapp_business_id} no encontrado")
+        reminder_scheduler = ReminderScheduler(
+            db=get_db_client(),
+            cipher=FernetCipher(key=settings.fernet_encryption_key),
+            whatsapp_access_token=settings.whatsapp_access_token,
+        )
+        _apscheduler.add_job(
+            reminder_scheduler.tick,
+            trigger="interval",
+            minutes=5,
+            id="reminders",
+            replace_existing=True,
+        )
+        logger.info("Job de recordatorios registrado (cada 5 minutos)")
     except Exception as e:
         logger.error(f"Error al registrar job de recordatorios: {e}")
 

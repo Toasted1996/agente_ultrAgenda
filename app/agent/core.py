@@ -342,7 +342,12 @@ class AgentCore:
             )
 
             # Programar recordatorios automáticos 24h y 2h antes
-            reminder_scheduler = ReminderScheduler(db=self._booking._db)
+            settings = get_settings()
+            reminder_scheduler = ReminderScheduler(
+                db=self._booking._db,
+                cipher=self._booking._cipher,
+                whatsapp_access_token=settings.whatsapp_access_token,
+            )
             reminder_scheduler.schedule(
                 business_id=business_id,
                 appointment_id=created_appt["id"],
