@@ -64,6 +64,77 @@ class TestOllamaLLM:
             assert payload["messages"][1]["role"] == "user"
 
 
+class TestGroqLLM:
+    @pytest.mark.asyncio
+    async def test_chat_returns_llm_response(self):
+        mock_response_data = {"choices": [{"message": {"content": "Entendido, ¿para qué fecha?"}}]}
+
+        with patch("app.llm.groq.httpx.AsyncClient") as MockClient:
+            mock_client = AsyncMock()
+            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+            mock_client.__aexit__ = AsyncMock(return_value=False)
+            mock_http_response = MagicMock()
+            mock_http_response.json.return_value = mock_response_data
+            mock_http_response.raise_for_status = MagicMock()
+            mock_client.post = AsyncMock(return_value=mock_http_response)
+            MockClient.return_value = mock_client
+
+            from app.llm.groq import GroqLLM
+            llm = GroqLLM(api_key="fake_key", model="llama-3.3-70b-versatile")
+            result = await llm.chat(
+                system_prompt="Eres un asistente",
+                user_message="Hola",
+            )
+            assert result.content == "Entendido, ¿para qué fecha?"
+            assert isinstance(result, LLMResponse)
+
+    @pytest.mark.asyncio
+    async def test_chat_sends_correct_payload_and_auth_header(self):
+        mock_response_data = {"choices": [{"message": {"content": "ok"}}]}
+
+        with patch("app.llm.groq.httpx.AsyncClient") as MockClient:
+            mock_client = AsyncMock()
+            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+            mock_client.__aexit__ = AsyncMock(return_value=False)
+            mock_http_response = MagicMock()
+            mock_http_response.json.return_value = mock_response_data
+            mock_http_response.raise_for_status = MagicMock()
+            mock_client.post = AsyncMock(return_value=mock_http_response)
+            MockClient.return_value = mock_client
+
+            from app.llm.groq import GroqLLM
+            llm = GroqLLM(api_key="fake_key", model="llama-3.3-70b-versatile")
+            await llm.chat(system_prompt="Sistema", user_message="Usuario")
+
+            call_kwargs = mock_client.post.call_args
+            payload = call_kwargs.kwargs["json"]
+            assert payload["model"] == "llama-3.3-70b-versatile"
+            assert payload["messages"][0] == {"role": "system", "content": "Sistema"}
+            assert payload["messages"][1] == {"role": "user", "content": "Usuario"}
+            headers = call_kwargs.kwargs["headers"]
+            assert headers["Authorization"] == "Bearer fake_key"
+
+    @pytest.mark.asyncio
+    async def test_chat_raises_on_http_error(self):
+        import httpx
+
+        with patch("app.llm.groq.httpx.AsyncClient") as MockClient:
+            mock_client = AsyncMock()
+            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+            mock_client.__aexit__ = AsyncMock(return_value=False)
+            mock_http_response = MagicMock()
+            mock_http_response.raise_for_status = MagicMock(
+                side_effect=httpx.HTTPStatusError("429", request=MagicMock(), response=MagicMock())
+            )
+            mock_client.post = AsyncMock(return_value=mock_http_response)
+            MockClient.return_value = mock_client
+
+            from app.llm.groq import GroqLLM
+            llm = GroqLLM(api_key="fake_key", model="llama-3.3-70b-versatile")
+            with pytest.raises(httpx.HTTPStatusError):
+                await llm.chat(system_prompt="Sistema", user_message="Usuario")
+
+
 class TestNicheConfig:
     def test_grooming_has_required_fields(self):
         cfg = NICHE_CONFIG["grooming"]

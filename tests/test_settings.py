@@ -29,3 +29,9 @@ def test_settings_has_escalation_template_defaults():
     s = Settings()
     assert s.whatsapp_escalation_template_name == "escalation_agent"
     assert s.whatsapp_escalation_template_lang == "es"
+
+
+def test_settings_has_groq_config():
+    s = Settings()
+    assert s.groq_api_key == "test_groq_key"
+    assert s.groq_model == "llama-3.3-70b-versatile"

@@ -19,6 +19,15 @@ class BookingRepository:
         result = self._db.table("businesses").select("*").eq("id", business_id).execute()
         return result.data[0] if result.data else None
 
+    def get_business_by_phone_number_id(self, phone_number_id: str) -> dict | None:
+        result = (
+            self._db.table("businesses")
+            .select("*")
+            .eq("whatsapp_phone_number_id", phone_number_id)
+            .execute()
+        )
+        return result.data[0] if result.data else None
+
     def list_staff(self, business_id: str) -> list[dict]:
         result = self._db.table("staff").select("*").eq("business_id", business_id).execute()
         return result.data

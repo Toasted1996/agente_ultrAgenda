@@ -6,7 +6,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from app.messaging.whatsapp import WhatsAppMessenger
 from app.security.middleware import WhatsAppWebhookValidator, RateLimiter
 from app.agent.core import AgentCore
-from app.llm.ollama import OllamaLLM
+from app.llm.groq import GroqLLM
 from app.booking import BookingRepository
 from app.db import get_db_client
 from app.notifications.scheduler import ReminderScheduler
@@ -73,9 +73,26 @@ async def whatsapp_webhook(request: Request):
 
     payload = json.loads(body)
 
+    try:
+        value = payload["entry"][0]["changes"][0]["value"]
+        phone_number_id = value.get("metadata", {}).get("phone_number_id")
+    except (KeyError, IndexError):
+        phone_number_id = None
+
+    business = None
+    if phone_number_id:
+        booking = BookingRepository()
+        business = booking.get_business_by_phone_number_id(phone_number_id)
+
+    if not business:
+        # No hay negocio registrado para este número — Meta reintentaría en
+        # loop si respondemos con error, así que se acepta el webhook igual.
+        logger.warning(f"phone_number_id sin negocio asociado: {phone_number_id}")
+        return {"ok": True}
+
     messenger = WhatsAppMessenger(
         access_token=settings.whatsapp_access_token,
-        phone_number_id=settings.whatsapp_phone_number_id,
+        phone_number_id=phone_number_id,
     )
     incoming = messenger.extract_message(payload, bot_token="")
     if incoming is None:
@@ -89,12 +106,7 @@ async def whatsapp_webhook(request: Request):
         )
         return {"ok": True}
 
-    booking = BookingRepository()
-    business = booking.get_business(settings.whatsapp_business_id)
-    if not business:
-        raise HTTPException(status_code=500, detail="Business not configured")
-
-    llm = OllamaLLM(base_url=settings.ollama_base_url, model=settings.ollama_model)
+    llm = GroqLLM(api_key=settings.groq_api_key, model=settings.groq_model)
     core = AgentCore(llm=llm, messenger=messenger, business=business)
     await core.handle(incoming)
 

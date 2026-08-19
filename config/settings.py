@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     ngrok_auth_token: str = ""
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.2"
+    groq_api_key: str = ""
+    groq_model: str = "llama-3.3-70b-versatile"
     rate_limit_per_minute: int = 10
 
 

@@ -20,6 +20,42 @@ def make_repo(mock_db, mock_settings):
     return BookingRepository(), db
 
 
+class TestGetBusinessByPhoneNumberId:
+    @patch("app.booking.get_settings")
+    @patch("app.booking.get_db_client")
+    def test_returns_business_matching_phone_number_id(self, mock_db, mock_settings):
+        repo, db = make_repo(mock_db, mock_settings)
+        business = {"id": "biz-1", "name": "Barbería A", "whatsapp_phone_number_id": "phone-111"}
+        db.table.return_value.select.return_value.eq.return_value.execute.return_value = MagicMock(data=[business])
+
+        result = repo.get_business_by_phone_number_id("phone-111")
+
+        assert result == business
+        db.table.return_value.select.return_value.eq.assert_called_with("whatsapp_phone_number_id", "phone-111")
+
+    @patch("app.booking.get_settings")
+    @patch("app.booking.get_db_client")
+    def test_returns_none_when_no_business_matches(self, mock_db, mock_settings):
+        repo, db = make_repo(mock_db, mock_settings)
+        db.table.return_value.select.return_value.eq.return_value.execute.return_value = MagicMock(data=[])
+
+        result = repo.get_business_by_phone_number_id("phone-desconocido")
+
+        assert result is None
+
+    @patch("app.booking.get_settings")
+    @patch("app.booking.get_db_client")
+    def test_isolates_two_businesses_with_different_phone_number_ids(self, mock_db, mock_settings):
+        repo, db = make_repo(mock_db, mock_settings)
+        business_b = {"id": "biz-2", "name": "Barbería B", "whatsapp_phone_number_id": "phone-222"}
+        db.table.return_value.select.return_value.eq.return_value.execute.return_value = MagicMock(data=[business_b])
+
+        result = repo.get_business_by_phone_number_id("phone-222")
+
+        assert result["id"] == "biz-2"
+        assert result["id"] != "biz-1"
+
+
 class TestGetOrCreateClient:
     @patch("app.booking.get_settings")
     @patch("app.booking.get_db_client")
