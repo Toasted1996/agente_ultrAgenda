@@ -1,12 +1,16 @@
 import hashlib
+import hmac
 from datetime import datetime, timezone
 from app.db import get_db_client
 from app.security.middleware import FernetCipher
 from config.settings import get_settings
 
 
-def hash_whatsapp_phone(phone: str) -> str:
-    return hashlib.sha256(phone.encode()).hexdigest()
+def hash_whatsapp_phone(phone: str, business_id: str) -> str:
+    """HMAC-SHA256 del teléfono, con el business_id como llave. Sin esto,
+    el mismo número en dos negocios distintos produciría el mismo hash,
+    permitiendo correlacionar la identidad de un cliente entre negocios."""
+    return hmac.new(business_id.encode(), phone.encode(), hashlib.sha256).hexdigest()
 
 
 class BookingRepository:
@@ -33,7 +37,7 @@ class BookingRepository:
         return result.data
 
     def get_or_create_client(self, business_id: str, whatsapp_phone: str, display_name: str = "") -> dict:
-        phone_hash = hash_whatsapp_phone(whatsapp_phone)
+        phone_hash = hash_whatsapp_phone(whatsapp_phone, business_id=business_id)
         result = (
             self._db.table("clients").select("*")
             .eq("business_id", business_id)

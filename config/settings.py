@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     groq_api_key: str = ""
     groq_model: str = "llama-3.3-70b-versatile"
     rate_limit_per_minute: int = 10
+    business_rate_limit_per_minute: int = 20
 
 
 @lru_cache

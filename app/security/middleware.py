@@ -43,6 +43,24 @@ class WhatsAppWebhookValidator:
         return hmac.compare_digest(expected_hash, received_hash)
 
 
+class IdempotencyGuard:
+    """Evita reprocesar el mismo mensaje si Meta reintenta el webhook (no
+    responder rápido, timeout, etc.) — sin esto, un reintento podría
+    duplicar una cita o un recordatorio."""
+
+    def __init__(self, ttl_hours: int = 24):
+        self._ttl = timedelta(hours=ttl_hours)
+        self._seen: dict[str, datetime] = {}
+
+    def already_processed(self, message_id: str) -> bool:
+        now = datetime.now(timezone.utc)
+        self._seen = {k: v for k, v in self._seen.items() if now - v < self._ttl}
+        if message_id in self._seen:
+            return True
+        self._seen[message_id] = now
+        return False
+
+
 class RateLimiter:
     def __init__(self, max_per_minute: int):
         self._max = max_per_minute

@@ -20,6 +20,7 @@ TEST_ENV = {
     "GROQ_API_KEY": "test_groq_key",
     "GROQ_MODEL": "llama-3.3-70b-versatile",
     "RATE_LIMIT_PER_MINUTE": "10",
+    "BUSINESS_RATE_LIMIT_PER_MINUTE": "20",
 }
 
 

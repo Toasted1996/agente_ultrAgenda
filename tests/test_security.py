@@ -57,6 +57,25 @@ class TestRateLimiter:
         assert limiter.allow("user_B") is True
 
 
+class TestIdempotencyGuard:
+    def test_first_time_message_id_is_not_a_duplicate(self):
+        from app.security.middleware import IdempotencyGuard
+        guard = IdempotencyGuard()
+        assert guard.already_processed("wamid.abc123") is False
+
+    def test_same_message_id_twice_is_a_duplicate(self):
+        from app.security.middleware import IdempotencyGuard
+        guard = IdempotencyGuard()
+        guard.already_processed("wamid.abc123")
+        assert guard.already_processed("wamid.abc123") is True
+
+    def test_different_message_ids_are_independent(self):
+        from app.security.middleware import IdempotencyGuard
+        guard = IdempotencyGuard()
+        guard.already_processed("wamid.abc123")
+        assert guard.already_processed("wamid.xyz789") is False
+
+
 class TestWhatsAppWebhookValidator:
     def test_valid_signature_passes(self):
         import hmac

@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, HTTPException, Response
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from app.messaging.whatsapp import WhatsAppMessenger
-from app.security.middleware import WhatsAppWebhookValidator, RateLimiter, FernetCipher
+from app.security.middleware import WhatsAppWebhookValidator, RateLimiter, FernetCipher, IdempotencyGuard
 from app.agent.core import AgentCore
 from app.llm.groq import GroqLLM
 from app.booking import BookingRepository
@@ -53,7 +53,11 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Agente de Agendamiento", lifespan=lifespan)
 rate_limiter = RateLimiter(max_per_minute=settings.rate_limit_per_minute)
+# Groq free tier es una cuota compartida entre todos los negocios; sin este
+# límite, un negocio con tráfico alto agota la cuota de los demás.
+business_rate_limiter = RateLimiter(max_per_minute=settings.business_rate_limit_per_minute)
 webhook_validator = WhatsAppWebhookValidator(app_secret=settings.whatsapp_app_secret)
+idempotency_guard = IdempotencyGuard()
 
 
 @app.get("/webhook/whatsapp")
@@ -77,8 +81,14 @@ async def whatsapp_webhook(request: Request):
     try:
         value = payload["entry"][0]["changes"][0]["value"]
         phone_number_id = value.get("metadata", {}).get("phone_number_id")
+        message_id = value.get("messages", [{}])[0].get("id")
     except (KeyError, IndexError):
         phone_number_id = None
+        message_id = None
+
+    if message_id and idempotency_guard.already_processed(message_id):
+        # Reintento de Meta del mismo mensaje — ya se procesó, no duplicar.
+        return {"ok": True}
 
     business = None
     if phone_number_id:
@@ -104,6 +114,14 @@ async def whatsapp_webhook(request: Request):
         await messenger.send_message(
             incoming.user_id,
             "Has enviado demasiados mensajes. Por favor espera un momento.",
+        )
+        return {"ok": True}
+
+    if not business_rate_limiter.allow(business["id"]):
+        logger.warning(f"[business={business['id']}] límite de mensajes por negocio alcanzado")
+        await messenger.send_message(
+            incoming.user_id,
+            "Estamos con alta demanda en este momento. Por favor intenta en unos minutos.",
         )
         return {"ok": True}
 

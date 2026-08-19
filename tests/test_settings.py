@@ -35,3 +35,8 @@ def test_settings_has_groq_config():
     s = Settings()
     assert s.groq_api_key == "test_groq_key"
     assert s.groq_model == "llama-3.3-70b-versatile"
+
+
+def test_settings_has_business_rate_limit_default():
+    s = Settings()
+    assert s.business_rate_limit_per_minute == 20

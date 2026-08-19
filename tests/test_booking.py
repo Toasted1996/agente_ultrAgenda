@@ -4,12 +4,21 @@ from app.booking import BookingRepository, hash_whatsapp_phone
 
 
 def test_hash_whatsapp_phone_is_deterministic():
-    assert hash_whatsapp_phone("56912345678") == hash_whatsapp_phone("56912345678")
+    assert hash_whatsapp_phone("56912345678", business_id="biz-1") == hash_whatsapp_phone("56912345678", business_id="biz-1")
 
 
-def test_hash_whatsapp_phone_matches_sha256():
-    expected = hashlib.sha256("56912345678".encode()).hexdigest()
-    assert hash_whatsapp_phone("56912345678") == expected
+def test_hash_whatsapp_phone_differs_by_business():
+    """Mismo numero, dos negocios distintos: los hashes deben ser distintos
+    para que no se pueda correlacionar la identidad del cliente entre
+    negocios a partir del hash guardado."""
+    hash_biz_1 = hash_whatsapp_phone("56912345678", business_id="biz-1")
+    hash_biz_2 = hash_whatsapp_phone("56912345678", business_id="biz-2")
+    assert hash_biz_1 != hash_biz_2
+
+
+def test_hash_whatsapp_phone_is_not_plain_sha256():
+    plain_sha256 = hashlib.sha256("56912345678".encode()).hexdigest()
+    assert hash_whatsapp_phone("56912345678", business_id="biz-1") != plain_sha256
 
 
 def make_repo(mock_db, mock_settings):
@@ -82,7 +91,7 @@ class TestGetOrCreateClient:
         assert result == created
         insert_call = db.table.return_value.insert.call_args[0][0]
         assert insert_call["business_id"] == "biz-1"
-        assert insert_call["whatsapp_phone_hash"] == hash_whatsapp_phone("56912345678")
+        assert insert_call["whatsapp_phone_hash"] == hash_whatsapp_phone("56912345678", business_id="biz-1")
         assert insert_call["phone_encrypted"] != "56912345678"  # está cifrado, no en texto plano
         assert insert_call["full_name"] == "Cliente WhatsApp"
 
