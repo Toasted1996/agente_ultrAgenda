@@ -147,3 +147,12 @@ class BookingRepository:
             "type": "escalation",
             "message": message,
         }).execute()
+
+    def cancel_appointment(self, appointment_id: str) -> None:
+        self._db.table("appointments").update({"status": "cancelled"}).eq("id", appointment_id).execute()
+
+    def cancel_pending_reminders(self, appointment_id: str) -> None:
+        """Borra los recordatorios que aún no se enviaron para esta cita —
+        evita que el de 2h llegue si el cliente ya canceló al responder
+        el de 24h."""
+        self._db.table("reminders").delete().eq("appointment_id", appointment_id).eq("sent", False).execute()

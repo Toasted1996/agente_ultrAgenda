@@ -1,5 +1,5 @@
 import hashlib
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, patch, call
 from app.booking import BookingRepository, hash_whatsapp_phone
 
 
@@ -149,3 +149,34 @@ class TestCreateEscalationNotification:
         insert_call = db.table.return_value.insert.call_args[0][0]
         assert insert_call["type"] == "escalation"
         assert insert_call["business_id"] == "biz-1"
+
+
+class TestCancelAppointment:
+    @patch("app.booking.get_settings")
+    @patch("app.booking.get_db_client")
+    def test_updates_status_to_cancelled(self, mock_db, mock_settings):
+        repo, db = make_repo(mock_db, mock_settings)
+        db.table.return_value.update.return_value.eq.return_value.execute.return_value = MagicMock()
+
+        repo.cancel_appointment("appt-1")
+
+        db.table.assert_any_call("appointments")
+        update_call = db.table.return_value.update.call_args[0][0]
+        assert update_call == {"status": "cancelled"}
+        db.table.return_value.update.return_value.eq.assert_called_with("id", "appt-1")
+
+
+class TestCancelPendingReminders:
+    @patch("app.booking.get_settings")
+    @patch("app.booking.get_db_client")
+    def test_deletes_only_unsent_reminders_for_appointment(self, mock_db, mock_settings):
+        repo, db = make_repo(mock_db, mock_settings)
+        db.table.return_value.delete.return_value.eq.return_value.eq.return_value.execute.return_value = MagicMock()
+
+        repo.cancel_pending_reminders("appt-1")
+
+        db.table.assert_any_call("reminders")
+        eq_calls = db.table.return_value.delete.return_value.eq.call_args_list
+        assert eq_calls[0] == call("appointment_id", "appt-1")
+        second_eq = db.table.return_value.delete.return_value.eq.return_value.eq
+        second_eq.assert_called_with("sent", False)
