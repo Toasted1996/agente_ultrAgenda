@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     whatsapp_phone_number_id: str
     whatsapp_app_secret: str
     whatsapp_verify_token: str
-    whatsapp_escalation_template_name: str = "escalacion_agente"
+    whatsapp_escalation_template_name: str = "escalation_agent"
     whatsapp_escalation_template_lang: str = "es"
     supabase_url: str
     supabase_key: str
@@ -20,7 +20,10 @@ class Settings(BaseSettings):
     ngrok_auth_token: str = ""
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.2"
+    groq_api_key: str = ""
+    groq_model: str = "llama-3.3-70b-versatile"
     rate_limit_per_minute: int = 10
+    business_rate_limit_per_minute: int = 20
 
 
 @lru_cache

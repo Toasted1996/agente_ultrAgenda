@@ -10,6 +10,7 @@ from app.agent.escalation import EscalationHandler
 from app.agent.staff_selection import match_staff
 from app.agent.dates_es import format_date_es
 from app.booking import BookingRepository
+from app.notifications.scheduler import ReminderScheduler
 from data.niche_config import get_effective_config, match_service
 from app.agent.validators import normalize_rut
 from app.calendar.availability import find_available_slots_supabase
@@ -115,9 +116,21 @@ class AgentCore:
             context.pop(_sensitive, None)
 
         # --- Cierre de conversación: una cita previa ya quedó resuelta ---
-        if current_state in TERMINAL_STATES:
+        was_terminal_state = current_state in TERMINAL_STATES
+        if was_terminal_state:
             context = {k: v for k, v in context.items() if k not in APPOINTMENT_FIELDS}
             current_state = "idle"
+
+        # Si el cliente responde "no" al "¿algo más?" de cierre, la máquina de
+        # estados no debe interpretarlo como un mensaje cualquiera: desde
+        # "idle" siempre avanza a collecting_service, lo que reiniciaría el
+        # flujo de agendamiento en vez de cerrar la conversación.
+        if was_terminal_state and incoming.text.strip().lower() in DENY_KEYWORDS:
+            await self._messenger.send_message(
+                incoming.user_id, "¡Gracias por escribirnos! Que tengas un excelente día 🙌",
+            )
+            self._booking.update_conversation(conversation["id"], "idle", context)
+            return
 
         intent = await self._classifier.classify(incoming.text)
         logger.info(f"[business={business_id}] user={incoming.user_id} state={current_state} intent={intent}")
@@ -318,7 +331,7 @@ class AgentCore:
                 self._booking.update_conversation(conversation_id, "collecting_datetime", context)
                 return
 
-            self._booking.create_appointment(
+            created_appt = self._booking.create_appointment(
                 business_id=business_id,
                 staff_id=staff_id,
                 client_id=client_id,
@@ -326,6 +339,23 @@ class AgentCore:
                 price=price,
                 starts_at=starts_at,
                 duration_minutes=duration_minutes,
+            )
+
+            # Programar recordatorios automáticos 24h y 2h antes
+            settings = get_settings()
+            reminder_scheduler = ReminderScheduler(
+                db=self._booking._db,
+                cipher=self._booking._cipher,
+                whatsapp_access_token=settings.whatsapp_access_token,
+            )
+            reminder_scheduler.schedule(
+                business_id=business_id,
+                appointment_id=created_appt["id"],
+                client_id=client_id,
+                datetime_start=starts_at,
+                business_name=self._business["name"],
+                service=service_name,
+                entity_name=context.get("pet_name"),
             )
         except Exception:
             logger.exception(f"[business={business_id}] Error al crear la cita")

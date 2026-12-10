@@ -147,6 +147,40 @@ async def test_confirming_yes_creates_real_appointment():
 
 
 @pytest.mark.asyncio
+async def test_confirming_yes_schedules_reminders_for_new_appointment():
+    mock_llm = AsyncMock()
+    mock_llm.chat = AsyncMock(return_value=LLMResponse(content='{"intent": "SCHEDULE_APPOINTMENT"}', raw={}))
+    mock_messenger = AsyncMock()
+
+    conv = {
+        **FAKE_CONVERSATION,
+        "state": "confirming",
+        "context_json": {
+            "service": "corte clásico",
+            "staff_id": "staff-2",
+            "datetime_str": "2026-08-03 15:00",
+        },
+    }
+    core, booking = make_core_with_mocked_booking(mock_llm, mock_messenger, conversation_override=conv)
+    booking.create_appointment.return_value = {"id": "appt-new", "status": "confirmed"}
+
+    with patch("app.agent.core.ReminderScheduler") as MockScheduler:
+        incoming = IncomingMessage(user_id=56912345678, text="sí", tenant_bot_token="")
+        await core.handle(incoming)
+
+        MockScheduler.assert_called_once_with(
+            db=booking._db, cipher=booking._cipher, whatsapp_access_token="test_wa_token",
+        )
+        MockScheduler.return_value.schedule.assert_called_once()
+        schedule_kwargs = MockScheduler.return_value.schedule.call_args.kwargs
+        assert schedule_kwargs["business_id"] == "biz-uuid-123"
+        assert schedule_kwargs["appointment_id"] == "appt-new"
+        assert schedule_kwargs["client_id"] == "client-uuid-456"
+        assert schedule_kwargs["business_name"] == "Barbería Demo"
+        assert schedule_kwargs["service"] == "corte clásico"
+
+
+@pytest.mark.asyncio
 async def test_confirming_yes_appointment_creation_failure_does_not_crash():
     mock_llm = AsyncMock()
     mock_llm.chat = AsyncMock(return_value=LLMResponse(content='{"intent": "SCHEDULE_APPOINTMENT"}', raw={}))

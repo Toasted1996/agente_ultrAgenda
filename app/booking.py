@@ -1,12 +1,16 @@
 import hashlib
+import hmac
 from datetime import datetime, timezone
 from app.db import get_db_client
 from app.security.middleware import FernetCipher
 from config.settings import get_settings
 
 
-def hash_whatsapp_phone(phone: str) -> str:
-    return hashlib.sha256(phone.encode()).hexdigest()
+def hash_whatsapp_phone(phone: str, business_id: str) -> str:
+    """HMAC-SHA256 del teléfono, con el business_id como llave. Sin esto,
+    el mismo número en dos negocios distintos produciría el mismo hash,
+    permitiendo correlacionar la identidad de un cliente entre negocios."""
+    return hmac.new(business_id.encode(), phone.encode(), hashlib.sha256).hexdigest()
 
 
 class BookingRepository:
@@ -19,12 +23,21 @@ class BookingRepository:
         result = self._db.table("businesses").select("*").eq("id", business_id).execute()
         return result.data[0] if result.data else None
 
+    def get_business_by_phone_number_id(self, phone_number_id: str) -> dict | None:
+        result = (
+            self._db.table("businesses")
+            .select("*")
+            .eq("whatsapp_phone_number_id", phone_number_id)
+            .execute()
+        )
+        return result.data[0] if result.data else None
+
     def list_staff(self, business_id: str) -> list[dict]:
         result = self._db.table("staff").select("*").eq("business_id", business_id).execute()
         return result.data
 
     def get_or_create_client(self, business_id: str, whatsapp_phone: str, display_name: str = "") -> dict:
-        phone_hash = hash_whatsapp_phone(whatsapp_phone)
+        phone_hash = hash_whatsapp_phone(whatsapp_phone, business_id=business_id)
         result = (
             self._db.table("clients").select("*")
             .eq("business_id", business_id)
@@ -134,3 +147,12 @@ class BookingRepository:
             "type": "escalation",
             "message": message,
         }).execute()
+
+    def cancel_appointment(self, appointment_id: str) -> None:
+        self._db.table("appointments").update({"status": "cancelled"}).eq("id", appointment_id).execute()
+
+    def cancel_pending_reminders(self, appointment_id: str) -> None:
+        """Borra los recordatorios que aún no se enviaron para esta cita —
+        evita que el de 2h llegue si el cliente ya canceló al responder
+        el de 24h."""
+        self._db.table("reminders").delete().eq("appointment_id", appointment_id).eq("sent", False).execute()

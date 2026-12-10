@@ -17,7 +17,10 @@ TEST_ENV = {
     "TELEGRAM_SECRET_TOKEN": "",
     "OLLAMA_BASE_URL": "http://localhost:11434",
     "OLLAMA_MODEL": "llama3.2",
+    "GROQ_API_KEY": "test_groq_key",
+    "GROQ_MODEL": "llama-3.3-70b-versatile",
     "RATE_LIMIT_PER_MINUTE": "10",
+    "BUSINESS_RATE_LIMIT_PER_MINUTE": "20",
 }
 
 

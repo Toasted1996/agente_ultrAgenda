@@ -6,7 +6,7 @@ from app.agent.escalation import EscalationHandler
 def make_handler(messenger):
     booking = MagicMock()
     return EscalationHandler(
-        messenger=messenger, booking=booking, template_name="escalacion_agente", template_lang="es",
+        messenger=messenger, booking=booking, template_name="escalation_agent", template_lang="es",
     ), booking
 
 
@@ -27,7 +27,7 @@ class TestEscalationHandler:
 
         mock_messenger.send_template_message.assert_called_once_with(
             56987654321,
-            template_name="escalacion_agente",
+            template_name="escalation_agent",
             language_code="es",
             params=["Barbería Demo", "El cliente solicitó hablar con una persona"],
         )

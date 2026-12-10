@@ -1,3 +1,4 @@
+from datetime import date, timedelta
 import pytest
 from unittest.mock import AsyncMock
 from app.agent.entities import EntityExtractor, ExtractedEntities
@@ -39,7 +40,7 @@ class TestEntityExtractor:
             raw={}
         ))
         extractor = EntityExtractor(llm=mock_llm)
-        result = await extractor.extract("Para el viernes a las 3 de la tarde")
+        result = await extractor.extract("Para el 20 de junio a las 3 de la tarde")
         assert result.date_str == "2026-06-20"
         assert result.time_str == "15:00"
 
@@ -66,6 +67,32 @@ class TestEntityExtractor:
         result = await extractor.extract("A las 10")
         assert result.date_str is None
         assert result.time_str == "10:00"
+
+    @pytest.mark.asyncio
+    async def test_relative_date_overrides_llm_miscalculation(self):
+        # El LLM local puede fallar la aritmética de "mañana"/"el viernes" (ver
+        # incidente real: devolvía la palabra literal o una fecha equivocada);
+        # el texto original manda por sobre lo que haya devuelto el LLM.
+        mock_llm = AsyncMock()
+        mock_llm.chat = AsyncMock(return_value=LLMResponse(
+            content='{"date_str": "mañana", "time_str": "10:00", "service": null, "pet_name": null, "rut": null, "phone": null, "email": null, "name": null, "reason": null}',
+            raw={}
+        ))
+        extractor = EntityExtractor(llm=mock_llm)
+        result = await extractor.extract("quiero una cita mañana a las 10am")
+        assert result.date_str == (date.today() + timedelta(days=1)).isoformat()
+        assert result.time_str == "10:00"
+
+    @pytest.mark.asyncio
+    async def test_invalid_llm_date_without_relative_keyword_is_discarded(self):
+        mock_llm = AsyncMock()
+        mock_llm.chat = AsyncMock(return_value=LLMResponse(
+            content='{"date_str": "no-es-una-fecha", "time_str": null, "service": null, "pet_name": null, "rut": null, "phone": null, "email": null, "name": null, "reason": null}',
+            raw={}
+        ))
+        extractor = EntityExtractor(llm=mock_llm)
+        result = await extractor.extract("algo que no trae fecha")
+        assert result.date_str is None
 
     @pytest.mark.asyncio
     async def test_extracts_rut(self):
