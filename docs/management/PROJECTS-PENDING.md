@@ -19,8 +19,8 @@ Antes de empezar algo sin asignar, ponerle tu nombre acá (en tu rama) y avisar 
 | B5 Recordatorios reales | @toasted | PR #2 |
 | B6 Cancelar respondiendo al recordatorio | @toasted | PR #2 |
 | V2 Doble reserva | @toasted | — |
-| Flujo de trabajo, análisis y pendientes | @fernando | `fernandogbz` |
-| Propuesta: renombrar `master` → `main` | @fernando | `fernandogbz` |
+| Flujo de trabajo, análisis y pendientes | @fernando | `fernandogbz-docs` → `fernandogbz` |
+| Propuesta: renombrar `master` → `main` | @fernando | `fernandogbz-docs` → `fernandogbz` |
 
 ## Propuesta de reparto (por confirmar entre los dos)
 

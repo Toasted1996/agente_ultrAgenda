@@ -22,7 +22,8 @@ El esquema real de la BD vive en el repo de la app móvil; `db/schema.sql` es de
 
 **Nunca unir nada a `master` sin permiso explícito del usuario, para ese merge concreto.**
 Cada integrante trabaja en su rama personal (`whatsapp-agent` = Toasted1996, `fernandogbz` = fernandogbz) y la
-integra con un PR que aprueba el otro. Lo que hace Claude va a la rama del integrante que lo está usando. Tampoco commits directos en
+decide cuándo integrarla a `master`. Claude trabaja en una rama aparte (`<rama-personal>-<tema>`) y abre el PR
+hacia la rama personal del integrante que lo está usando, nunca hacia `master`. Tampoco commits directos en
 `master`, ni push sin orden. Nunca `--force`.
 
 **No tocar archivos que el otro tiene en un PR abierto** (ver `PROJECTS-PENDING.md`).

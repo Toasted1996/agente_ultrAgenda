@@ -8,8 +8,9 @@ anterior con otro cliente, adaptado a este equipo. Las reglas cortas están en `
 ## 1. Idea general
 
 - **Cada integrante trabaja en su rama personal** (`whatsapp-agent` = Toasted1996, `fernandogbz` = fernandogbz)
-  y la integra a `master` con un PR. Nadie commitea directo en `master`, ni de documentación. Todo lo que hace
-  Claude en la sesión de un integrante va a la rama de ese integrante.
+  y decide cuándo integrarla a `master`. Nadie commitea directo en `master`, ni de documentación.
+- **Lo que hace Claude** va en una rama aparte (`<rama-personal>-<tema>`, por ejemplo `fernandogbz-docs`) con PR
+  hacia la rama personal del integrante, nunca hacia `master`.
 - **El otro revisa y aprueba.** Un PR se une cuando lo aprobó el otro integrante. Con Claude Code: Claude hace
   el cambio, lo verifica y lo reporta; unir o subir es decisión de una persona, cada vez.
 - **Nada se da por hecho sin verificarlo.** Se distingue «pasan los tests» de «lo probé en WhatsApp».
@@ -49,12 +50,12 @@ Sugerencia: Issues para el reparto y `PROJECTS-PENDING.md` para lo que surge en 
 ```
 1. Leer       CLAUDE.md, PROJECTS-PENDING.md, el plan si existe y el código que se toca (callers, tests)
 2. Asignar    poner tu nombre en la tarea
-3. Rama       tu rama personal, actualizada: git switch fernandogbz && git rebase origin/master
+3. Rama       desde tu rama personal: git switch -c fernandogbz-<tema> origin/fernandogbz
 4. Cambio     el más chico que resuelve todo; nada "por si acaso"
 5. Verificar  python -m pytest -q  (+ prueba en WhatsApp si cambia la conversación)
 6. Pendientes anotar en PROJECTS-PENDING.md lo que quedó fuera, en el mismo momento
 7. Commit     en español, Conventional Commits, sin créditos de coautor
-8. PR         de tu rama a master: qué cambia, por qué, cómo se verificó, qué NO se verificó
+8. PR         hacia tu rama personal: qué cambia, por qué, cómo se verificó, qué NO se verificó
 9. Revisión   el otro aprueba → se une. Nunca --force sobre ramas compartidas
 ```
 
