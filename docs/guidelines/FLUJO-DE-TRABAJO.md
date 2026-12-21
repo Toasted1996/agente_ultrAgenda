@@ -21,8 +21,7 @@ anterior con otro cliente, adaptado a este equipo. Las reglas cortas están en `
 
 ## 2. Repartirnos el trabajo sin pisarnos
 
-1. **Antes de empezar**, la tarea tiene responsable en `PROJECTS-PENDING.md` (o un Issue asignado). Si no lo
-   tiene, te la asignas y avisas.
+1. **Antes de empezar**, la tarea tiene un Issue con responsable. Si no lo tiene, te lo asignas y avisas.
 2. **Archivos calientes.** Si el otro tiene un PR abierto que toca un archivo, no lo cambies en paralelo:
    espera a que se una o coordinen quién lo hace. Hoy los calientes son `app/agent/core.py`, `main.py`,
    `app/booking.py` y `app/security/middleware.py` (PR #2).
@@ -41,7 +40,8 @@ anterior con otro cliente, adaptado a este equipo. Las reglas cortas están en `
 | `PROJECTS-PENDING.md` (actual) | Claude lo lee y lo actualiza solo; queda versionado | Cambios al archivo en dos ramas a la vez pueden chocar |
 | GitHub Issues + asignado + Project board | Notificaciones, se enlaza con los PR (`Closes #N`) | Claude necesita `gh` para leerlos |
 
-Sugerencia: Issues para el reparto y `PROJECTS-PENDING.md` para lo que surge en cada sesión de trabajo.
+**Decidido (21/12):** Issues para el reparto (responsable = *assignee*, etiquetas `en-pr-2`, `espera-pr-2`,
+`seguridad`) y `PROJECTS-PENDING.md` para lo que surge en cada sesión. Los PR cierran su Issue con `Closes #N`.
 
 ---
 
