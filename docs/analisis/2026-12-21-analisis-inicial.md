@@ -86,6 +86,11 @@ Conectar todo:
 
 ## 3. Vulnerabilidades y bugs (ordenados por gravedad)
 
+> Análisis hecho sobre `master`. El PR #2 (`whatsapp-agent`, de Toasted1996) ya trabaja en V1 (idempotencia,
+> en memoria), V5 (hash con sal por negocio), V8 (rate limit por negocio), B5 (recordatorios), B6 (cancelación
+> por respuesta al recordatorio), multi-negocio (§4.1) y LLM por API con Groq (§4.2). La doble reserva (V2)
+> también la está haciendo él. Quién hace qué: `docs/management/PROJECTS-PENDING.md`.
+
 | # | Problema | Dónde | Impacto | Arreglo |
 |---|---|---|---|---|
 | V1 | **Sin idempotencia + webhook síncrono.** El webhook espera 2 llamadas al LLM (hasta 60 s c/u) antes de responder 200. Meta reintenta si tarda o recibe 500, y no se guarda el `message.id`. | `main.py:50-86` | Mensajes duplicados, respuestas dobles, en el peor caso **citas duplicadas**. `raise HTTPException(500)` si falta el negocio provoca reintentos en bucle | Responder 200 de inmediato y procesar en `BackgroundTasks`/cola; tabla `processed_messages(wa_message_id unique)` |

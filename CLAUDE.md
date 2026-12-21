@@ -1,11 +1,11 @@
 # agente_ultrAgenda — Contexto
 
 Agente de WhatsApp que agenda citas en el Supabase de la app UltrAgenda. Hoy: un negocio (barbería). Meta: multi-negocio y multi-rubro.
-Repo de un amigo (Toasted1996): trabajamos para mejorarlo y venderlo.
+Equipo: Toasted1996 (dueño del repo) y fernandogbz. Flujo completo en `docs/guidelines/FLUJO-DE-TRABAJO.md`.
 
 ## Antes de escribir código
 
-1. Lee `docs/management/PROJECTS-PENDING.md` (pendientes y decisiones abiertas)
+1. Lee `docs/management/PROJECTS-PENDING.md` (pendientes, quién hace qué, archivos que no tocar)
 2. Lee `docs/analisis/2026-12-21-analisis-inicial.md` (arquitectura, vulnerabilidades, plan)
 3. Si la tarea tiene plan en `docs/superpowers/plans/`, léelo
 
@@ -21,8 +21,10 @@ El esquema real de la BD vive en el repo de la app móvil; `db/schema.sql` es de
 **Sin secretos en el repositorio.** `.env.example` con placeholders. No leer `.env`.
 
 **Nunca unir nada a `master` sin permiso explícito del usuario, para ese merge concreto.**
-Todo cambio va en su propia rama; se verifica, se reporta y se espera la orden de unir.
-Tampoco commits directos en `master`, ni push sin orden. Nunca `--force`. Es repo ajeno: nada sale sin permiso.
+Todo cambio va en su propia rama y su PR; lo aprueba el otro integrante. Tampoco commits directos en
+`master`, ni push sin orden. Nunca `--force`.
+
+**No tocar archivos que el otro tiene en un PR abierto** (ver `PROJECTS-PENDING.md`).
 
 **Sin créditos de coautor** en commits ni PR.
 
@@ -48,6 +50,6 @@ Plugin `mattpocock-skills` para método (`grilling`, `codebase-design`, `tdd`, `
 
 ## Qué NO hacer
 
-- No hacer push ni PR al repo del amigo sin orden
+- No hacer push ni abrir PR sin orden
 - No cambiar de framework ni de BD
 - No tocar el esquema de Supabase sin coordinar con la app móvil
