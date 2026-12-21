@@ -21,7 +21,8 @@ El esquema real de la BD vive en el repo de la app móvil; `db/schema.sql` es de
 **Sin secretos en el repositorio.** `.env.example` con placeholders. No leer `.env`.
 
 **Nunca unir nada a `master` sin permiso explícito del usuario, para ese merge concreto.**
-Todo cambio va en su propia rama y su PR; lo aprueba el otro integrante. Tampoco commits directos en
+Cada integrante trabaja en su rama personal (`whatsapp-agent` = Toasted1996, `fernandogbz` = fernandogbz) y la
+integra con un PR que aprueba el otro. Lo que hace Claude va a la rama del integrante que lo está usando. Tampoco commits directos en
 `master`, ni push sin orden. Nunca `--force`.
 
 **No tocar archivos que el otro tiene en un PR abierto** (ver `PROJECTS-PENDING.md`).
@@ -40,7 +41,6 @@ Todo cambio va en su propia rama y su PR; lo aprueba el otro integrante. Tampoco
 ## Convenciones
 
 - Commits en español, Conventional Commits: `fix(webhook): idempotencia por message id`
-- Ramas: `feat/<slug>`, `fix/<slug>`, `docs/<slug>`, `chore/<slug>` desde `master`
 - Respuestas en español, con detalle técnico (archivo:línea)
 - Reportes cierran con el comando de verificación, su salida y estado `COMPLETO` / `PARCIAL` / `BLOQUEADO`
 

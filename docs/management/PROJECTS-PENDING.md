@@ -19,8 +19,8 @@ Antes de empezar algo sin asignar, ponerle tu nombre acá (en tu rama) y avisar 
 | B5 Recordatorios reales | @toasted | PR #2 |
 | B6 Cancelar respondiendo al recordatorio | @toasted | PR #2 |
 | V2 Doble reserva | @toasted | — |
-| Flujo de trabajo, análisis y pendientes | @fernando | `docs/analisis-inicial` |
-| Propuesta: renombrar `master` → `main` | @fernando | `chore/master-a-main` |
+| Flujo de trabajo, análisis y pendientes | @fernando | `fernandogbz` |
+| Propuesta: renombrar `master` → `main` | @fernando | `fernandogbz` |
 
 ## Propuesta de reparto (por confirmar entre los dos)
 
@@ -60,7 +60,7 @@ ni `app/security/middleware.py` (los cambia el PR #2; habría conflictos).
 
 - [ ] Confirmar el reparto de arriba (los dos).
 - [ ] Dónde llevar las tareas: este archivo o GitHub Issues con asignado (ver `docs/guidelines/FLUJO-DE-TRABAJO.md`).
-- [ ] Renombrar `master` → `main` (decide el dueño del repo; ver la rama `chore/master-a-main`).
+- [ ] Renombrar `master` → `main` (decide el dueño del repo; ver `docs/propuestas/2026-12-21-master-a-main.md`).
 - [ ] Primer rubro piloto después de barberías (sugerido: veterinaria o taller).
 - [ ] Herramienta para recordatorios del equipo («Duet» u otra): por definir qué es y cómo se integra.
 

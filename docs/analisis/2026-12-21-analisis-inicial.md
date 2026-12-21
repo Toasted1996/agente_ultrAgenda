@@ -1,6 +1,6 @@
 # Análisis inicial — agente_ultrAgenda
 
-**Fecha:** 21/12/26 · **Rama:** `docs/analisis-inicial` · **Base:** `master` @ `4067bf8`
+**Fecha:** 21/12/26 · **Rama:** `fernandogbz` · **Base:** `master` @ `4067bf8`
 **Verificación:** `pytest` → `174 passed` (Python 3.12, venv local). No se probó contra WhatsApp/Supabase reales (no hay `.env`).
 
 ---

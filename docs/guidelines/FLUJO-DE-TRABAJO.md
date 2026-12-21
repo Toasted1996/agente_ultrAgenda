@@ -7,7 +7,9 @@ anterior con otro cliente, adaptado a este equipo. Las reglas cortas están en `
 
 ## 1. Idea general
 
-- **Cada cambio en su rama y en su PR.** Nadie commitea directo en `master`, ni de documentación.
+- **Cada integrante trabaja en su rama personal** (`whatsapp-agent` = Toasted1996, `fernandogbz` = fernandogbz)
+  y la integra a `master` con un PR. Nadie commitea directo en `master`, ni de documentación. Todo lo que hace
+  Claude en la sesión de un integrante va a la rama de ese integrante.
 - **El otro revisa y aprueba.** Un PR se une cuando lo aprobó el otro integrante. Con Claude Code: Claude hace
   el cambio, lo verifica y lo reporta; unir o subir es decisión de una persona, cada vez.
 - **Nada se da por hecho sin verificarlo.** Se distingue «pasan los tests» de «lo probé en WhatsApp».
@@ -23,7 +25,8 @@ anterior con otro cliente, adaptado a este equipo. Las reglas cortas están en `
 2. **Archivos calientes.** Si el otro tiene un PR abierto que toca un archivo, no lo cambies en paralelo:
    espera a que se una o coordinen quién lo hace. Hoy los calientes son `app/agent/core.py`, `main.py`,
    `app/booking.py` y `app/security/middleware.py` (PR #2).
-3. **PRs chicos y cortos.** Un PR con siete temas es difícil de revisar y genera conflictos. Mejor uno por tema.
+3. **PRs frecuentes.** La rama personal se integra seguido (no acumular semanas): un PR con siete temas es
+   difícil de revisar y genera conflictos. Commits chicos, uno por tema, para que el PR se lea commit a commit.
 4. **Actualizar antes de abrir el PR:** `git fetch && git rebase origin/master` (en tu rama, nunca en `master`).
 5. **Revisión cruzada:** cada uno revisa los PR del otro. Se puede pedir a Claude un `/code-review` del PR como
    primera pasada, pero la aprobación es humana.
@@ -46,12 +49,12 @@ Sugerencia: Issues para el reparto y `PROJECTS-PENDING.md` para lo que surge en 
 ```
 1. Leer       CLAUDE.md, PROJECTS-PENDING.md, el plan si existe y el código que se toca (callers, tests)
 2. Asignar    poner tu nombre en la tarea
-3. Rama       git switch -c fix/<slug> origin/master
+3. Rama       tu rama personal, actualizada: git switch fernandogbz && git rebase origin/master
 4. Cambio     el más chico que resuelve todo; nada "por si acaso"
 5. Verificar  python -m pytest -q  (+ prueba en WhatsApp si cambia la conversación)
 6. Pendientes anotar en PROJECTS-PENDING.md lo que quedó fuera, en el mismo momento
 7. Commit     en español, Conventional Commits, sin créditos de coautor
-8. PR         qué cambia, por qué, cómo se verificó, qué NO se verificó
+8. PR         de tu rama a master: qué cambia, por qué, cómo se verificó, qué NO se verificó
 9. Revisión   el otro aprueba → se une. Nunca --force sobre ramas compartidas
 ```
 
