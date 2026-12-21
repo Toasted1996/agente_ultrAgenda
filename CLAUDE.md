@@ -1,0 +1,53 @@
+# agente_ultrAgenda — Contexto
+
+Agente de WhatsApp que agenda citas en el Supabase de la app UltrAgenda. Hoy: un negocio (barbería). Meta: multi-negocio y multi-rubro.
+Repo de un amigo (Toasted1996): trabajamos para mejorarlo y venderlo.
+
+## Antes de escribir código
+
+1. Lee `docs/management/PROJECTS-PENDING.md` (pendientes y decisiones abiertas)
+2. Lee `docs/analisis/2026-12-21-analisis-inicial.md` (arquitectura, vulnerabilidades, plan)
+3. Si la tarea tiene plan en `docs/superpowers/plans/`, léelo
+
+## Stack
+
+Python 3.12 · FastAPI · Supabase (service_role) · WhatsApp Cloud API · LLM detrás de `BaseLLM` (hoy Ollama) · pytest.
+El esquema real de la BD vive en el repo de la app móvil; `db/schema.sql` es del diseño viejo (Telegram).
+
+## Reglas duras
+
+**Nada se marca como terminado sin que `python -m pytest -q` pase.**
+
+**Sin secretos en el repositorio.** `.env.example` con placeholders. No leer `.env`.
+
+**Nunca unir nada a `master` sin permiso explícito del usuario, para ese merge concreto.**
+Todo cambio va en su propia rama; se verifica, se reporta y se espera la orden de unir.
+Tampoco commits directos en `master`, ni push sin orden. Nunca `--force`. Es repo ajeno: nada sale sin permiso.
+
+**Sin créditos de coautor** en commits ni PR.
+
+**Todo lo que no se haga de inmediato se anota como pendiente**, en el mismo turno, en
+`docs/management/PROJECTS-PENDING.md`: qué falta y por qué. Al cerrarlo, se tacha ahí.
+
+**Nunca decir «acordamos» sin verificarlo**: si no hay confirmación explícita, es propuesta pendiente.
+
+**PII**: RUT, teléfono y correo solo cifrados; nunca en logs ni en `context_json` en claro.
+
+**El LLM no le escribe texto libre al cliente** (solo JSON validado) salvo decisión explícita registrada.
+
+## Convenciones
+
+- Commits en español, Conventional Commits: `fix(webhook): idempotencia por message id`
+- Ramas: `feat/<slug>`, `fix/<slug>`, `docs/<slug>`, `chore/<slug>` desde `master`
+- Respuestas en español, con detalle técnico (archivo:línea)
+- Reportes cierran con el comando de verificación, su salida y estado `COMPLETO` / `PARCIAL` / `BLOQUEADO`
+
+## Skills
+
+Plugin `mattpocock-skills` para método (`grilling`, `codebase-design`, `tdd`, `code-review`, `diagnosing-bugs`). Una por tarea.
+
+## Qué NO hacer
+
+- No hacer push ni PR al repo del amigo sin orden
+- No cambiar de framework ni de BD
+- No tocar el esquema de Supabase sin coordinar con la app móvil
