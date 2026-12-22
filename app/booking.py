@@ -7,10 +7,23 @@ from config.settings import get_settings
 
 
 def hash_whatsapp_phone(phone: str, business_id: str) -> str:
-    """HMAC-SHA256 del teléfono, con el business_id como llave. Sin esto,
-    el mismo número en dos negocios distintos produciría el mismo hash,
-    permitiendo correlacionar la identidad de un cliente entre negocios."""
-    return hmac.new(business_id.encode(), phone.encode(), hashlib.sha256).hexdigest()
+    """HMAC-SHA256 del telefono con la clave secreta PHONE_HASH_KEY. El
+    business_id entra en el mensaje, asi el mismo numero da hashes distintos
+    en negocios distintos (no se puede cruzar la identidad entre negocios).
+    La clave no vive en la base: con solo un volcado de la tabla no se pueden
+    recalcular los hashes probando telefonos. No cambiarla una vez en uso."""
+    key = get_settings().phone_hash_key.encode()
+    return hmac.new(key, f"{business_id}:{phone}".encode(), hashlib.sha256).hexdigest()
+
+
+def _previous_phone_hashes(phone: str, business_id: str) -> list[str]:
+    """Hashes que se usaron antes de PHONE_HASH_KEY, del mas nuevo al mas
+    antiguo: HMAC con el business_id como llave (PR #2) y SHA-256 simple.
+    Solo sirven para reconocer clientes ya guardados y migrarlos."""
+    return [
+        hmac.new(business_id.encode(), phone.encode(), hashlib.sha256).hexdigest(),
+        hashlib.sha256(phone.encode()).hexdigest(),
+    ]
 
 
 class BookingRepository:
@@ -36,16 +49,28 @@ class BookingRepository:
         result = self._db.table("staff").select("*").eq("business_id", business_id).execute()
         return result.data
 
-    def get_or_create_client(self, business_id: str, whatsapp_phone: str, display_name: str = "") -> dict:
-        phone_hash = hash_whatsapp_phone(whatsapp_phone, business_id=business_id)
+    def _find_client_by_hash(self, business_id: str, phone_hash: str) -> dict | None:
         result = (
             self._db.table("clients").select("*")
             .eq("business_id", business_id)
             .eq("whatsapp_phone_hash", phone_hash)
             .execute()
         )
-        if result.data:
-            return result.data[0]
+        return result.data[0] if result.data else None
+
+    def get_or_create_client(self, business_id: str, whatsapp_phone: str, display_name: str = "") -> dict:
+        phone_hash = hash_whatsapp_phone(whatsapp_phone, business_id=business_id)
+        found = self._find_client_by_hash(business_id, phone_hash)
+        if found:
+            return found
+
+        # Clientes guardados con un hash anterior: se pasan al hash nuevo en el
+        # primer contacto, sin crear un cliente duplicado.
+        for old_hash in _previous_phone_hashes(whatsapp_phone, business_id):
+            legacy = self._find_client_by_hash(business_id, old_hash)
+            if legacy:
+                self._db.table("clients").update({"whatsapp_phone_hash": phone_hash}).eq("id", legacy["id"]).execute()
+                return {**legacy, "whatsapp_phone_hash": phone_hash}
 
         new_client = {
             "business_id": business_id,

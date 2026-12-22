@@ -12,6 +12,7 @@ TEST_ENV = {
     "SUPABASE_URL": "https://test.supabase.co",
     "SUPABASE_KEY": "test_service_role_key",
     "FERNET_ENCRYPTION_KEY": TEST_FERNET_KEY,
+    "PHONE_HASH_KEY": "clave-de-prueba-no-real",
     "NGROK_AUTH_TOKEN": "",
     "TELEGRAM_BOT_TOKEN": "",
     "TELEGRAM_SECRET_TOKEN": "",

@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     supabase_url: str
     supabase_key: str
     fernet_encryption_key: str
+    phone_hash_key: str
     ngrok_auth_token: str = ""
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.2"

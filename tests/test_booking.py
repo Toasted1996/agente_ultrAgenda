@@ -21,9 +21,15 @@ def test_hash_whatsapp_phone_is_not_plain_sha256():
     assert hash_whatsapp_phone("56912345678", business_id="biz-1") != plain_sha256
 
 
+TEST_PHONE_HASH_KEY = "clave-de-prueba-no-real"
+# Vector calculado con openssl, fuera del codigo bajo prueba:
+#   echo -n "biz-1:56912345678" | openssl dgst -sha256 -hmac "clave-de-prueba-no-real"
+VECTOR_BIZ1 = "bea8615c22481406aba41913826358d0a2c08728e62c920a1159b98909bb1438"
+
+
 def make_repo(mock_db, mock_settings):
     from tests.conftest import TEST_FERNET_KEY
-    mock_settings.return_value = MagicMock(fernet_encryption_key=TEST_FERNET_KEY)
+    mock_settings.return_value = MagicMock(fernet_encryption_key=TEST_FERNET_KEY, phone_hash_key=TEST_PHONE_HASH_KEY)
     db = MagicMock()
     mock_db.return_value = db
     return BookingRepository(), db
@@ -180,3 +186,68 @@ class TestCancelPendingReminders:
         assert eq_calls[0] == call("appointment_id", "appt-1")
         second_eq = db.table.return_value.delete.return_value.eq.return_value.eq
         second_eq.assert_called_with("sent", False)
+
+
+class TestPhoneHashUsesSecretKey:
+    @patch("app.booking.get_settings")
+    def test_matches_independent_hmac_vector(self, mock_settings):
+        mock_settings.return_value = MagicMock(phone_hash_key=TEST_PHONE_HASH_KEY)
+        assert hash_whatsapp_phone("56912345678", business_id="biz-1") == VECTOR_BIZ1
+
+    @patch("app.booking.get_settings")
+    def test_changes_when_the_secret_key_changes(self, mock_settings):
+        """Con solo un volcado de la base (sin la clave) no se pueden recalcular
+        los hashes probando telefonos."""
+        mock_settings.return_value = MagicMock(phone_hash_key="otra-clave")
+        assert hash_whatsapp_phone("56912345678", business_id="biz-1") != VECTOR_BIZ1
+
+
+class TestClientHashMigration:
+    """Clientes guardados con los hashes anteriores se reconocen en el primer
+    contacto y se pasan al hash nuevo, sin crear un cliente duplicado."""
+
+    def _repo_with_lookups(self, mock_db, mock_settings, lookups):
+        repo, db = make_repo(mock_db, mock_settings)
+        db.table.return_value.select.return_value.eq.return_value.eq.return_value.execute.side_effect = [
+            MagicMock(data=data) for data in lookups
+        ]
+        return repo, db
+
+    @patch("app.booking.get_settings")
+    @patch("app.booking.get_db_client")
+    def test_migrates_client_saved_with_pr2_business_salt_hash(self, mock_db, mock_settings):
+        import hmac
+        pr2_hash = hmac.new(b"biz-1", b"56912345678", hashlib.sha256).hexdigest()
+        existing = {"id": "client-1", "whatsapp_phone_hash": pr2_hash}
+        repo, db = self._repo_with_lookups(mock_db, mock_settings, [[], [existing]])
+
+        result = repo.get_or_create_client("biz-1", whatsapp_phone="56912345678")
+
+        assert result["id"] == "client-1"
+        assert result["whatsapp_phone_hash"] == VECTOR_BIZ1
+        db.table.return_value.update.assert_called_once_with({"whatsapp_phone_hash": VECTOR_BIZ1})
+        db.table.return_value.insert.assert_not_called()
+
+    @patch("app.booking.get_settings")
+    @patch("app.booking.get_db_client")
+    def test_migrates_client_saved_with_plain_sha256(self, mock_db, mock_settings):
+        plain = hashlib.sha256(b"56912345678").hexdigest()
+        existing = {"id": "client-2", "whatsapp_phone_hash": plain}
+        repo, db = self._repo_with_lookups(mock_db, mock_settings, [[], [], [existing]])
+
+        result = repo.get_or_create_client("biz-1", whatsapp_phone="56912345678")
+
+        assert result["id"] == "client-2"
+        db.table.return_value.update.assert_called_once_with({"whatsapp_phone_hash": VECTOR_BIZ1})
+        db.table.return_value.insert.assert_not_called()
+
+    @patch("app.booking.get_settings")
+    @patch("app.booking.get_db_client")
+    def test_creates_client_only_when_no_hash_version_matches(self, mock_db, mock_settings):
+        repo, db = self._repo_with_lookups(mock_db, mock_settings, [[], [], []])
+        db.table.return_value.insert.return_value.execute.return_value = MagicMock(data=[{"id": "nuevo"}])
+
+        repo.get_or_create_client("biz-1", whatsapp_phone="56912345678")
+
+        db.table.return_value.update.assert_not_called()
+        assert db.table.return_value.insert.call_args[0][0]["whatsapp_phone_hash"] == VECTOR_BIZ1
