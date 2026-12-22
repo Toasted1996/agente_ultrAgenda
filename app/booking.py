@@ -188,8 +188,21 @@ class BookingRepository:
             "message": message,
         }).execute()
 
-    def cancel_appointment(self, appointment_id: str) -> None:
-        self._db.table("appointments").update({"status": "cancelled"}).eq("id", appointment_id).execute()
+    def cancel_appointment(self, appointment_id: str) -> bool:
+        """Cancela una cita confirmada y borra sus recordatorios pendientes.
+        Devuelve False si no habia nada que cancelar (ya cancelada, completada
+        o inexistente): nunca reabre ni pisa una cita ya atendida."""
+        result = (
+            self._db.table("appointments")
+            .update({"status": "cancelled"})
+            .eq("id", appointment_id)
+            .eq("status", "confirmed")
+            .execute()
+        )
+        if not result.data:
+            return False
+        self.cancel_pending_reminders(appointment_id)
+        return True
 
     def cancel_pending_reminders(self, appointment_id: str) -> None:
         """Borra los recordatorios que aún no se enviaron para esta cita —

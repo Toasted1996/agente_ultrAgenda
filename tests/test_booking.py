@@ -159,18 +159,48 @@ class TestCreateEscalationNotification:
 
 
 class TestCancelAppointment:
+    def _repo_cancelling(self, mock_db, mock_settings, rows_updated):
+        repo, db = make_repo(mock_db, mock_settings)
+        db.table.return_value.update.return_value.eq.return_value.eq.return_value.execute.return_value = MagicMock(
+            data=rows_updated
+        )
+        db.table.return_value.delete.return_value.eq.return_value.eq.return_value.execute.return_value = MagicMock()
+        return repo, db
+
     @patch("app.booking.get_settings")
     @patch("app.booking.get_db_client")
-    def test_updates_status_to_cancelled(self, mock_db, mock_settings):
-        repo, db = make_repo(mock_db, mock_settings)
-        db.table.return_value.update.return_value.eq.return_value.execute.return_value = MagicMock()
+    def test_cancels_a_confirmed_appointment_and_reports_it(self, mock_db, mock_settings):
+        repo, db = self._repo_cancelling(mock_db, mock_settings, [{"id": "appt-1"}])
+
+        assert repo.cancel_appointment("appt-1") is True
+
+        db.table.assert_any_call("appointments")
+        assert db.table.return_value.update.call_args[0][0] == {"status": "cancelled"}
+        eq_calls = db.table.return_value.update.return_value.eq.call_args_list
+        assert eq_calls[0] == call("id", "appt-1")
+        db.table.return_value.update.return_value.eq.return_value.eq.assert_called_with("status", "confirmed")
+
+    @patch("app.booking.get_settings")
+    @patch("app.booking.get_db_client")
+    def test_cancelling_also_drops_the_reminders_not_yet_sent(self, mock_db, mock_settings):
+        repo, db = self._repo_cancelling(mock_db, mock_settings, [{"id": "appt-1"}])
 
         repo.cancel_appointment("appt-1")
 
-        db.table.assert_any_call("appointments")
-        update_call = db.table.return_value.update.call_args[0][0]
-        assert update_call == {"status": "cancelled"}
-        db.table.return_value.update.return_value.eq.assert_called_with("id", "appt-1")
+        db.table.assert_any_call("reminders")
+        db.table.return_value.delete.return_value.eq.assert_called_with("appointment_id", "appt-1")
+        db.table.return_value.delete.return_value.eq.return_value.eq.assert_called_with("sent", False)
+
+    @patch("app.booking.get_settings")
+    @patch("app.booking.get_db_client")
+    def test_a_second_cancel_changes_nothing(self, mock_db, mock_settings):
+        """Cita ya cancelada, completada o inexistente: no se toca nada ni se
+        reabre. Evita pisar el estado de una cita que ya se atendio."""
+        repo, db = self._repo_cancelling(mock_db, mock_settings, [])
+
+        assert repo.cancel_appointment("appt-1") is False
+
+        db.table.return_value.delete.assert_not_called()
 
 
 class TestCancelPendingReminders:
