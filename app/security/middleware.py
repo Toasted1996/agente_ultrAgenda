@@ -4,6 +4,9 @@ from cryptography.fernet import Fernet
 from datetime import datetime, timedelta, timezone
 from collections import defaultdict
 from typing import Optional
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 class FernetCipher:
@@ -61,12 +64,40 @@ class IdempotencyGuard:
         return False
 
 
+class SupabaseRateStore:
+    """Conteo de mensajes en la tabla rate_limits (funcion rate_limit_hit): vive
+    en la base, asi que no se pierde al reiniciar ni depende de la instancia."""
+
+    def __init__(self, db_provider):
+        self._db_provider = db_provider
+
+    def hit(self, bucket: str, max_hits: int) -> bool:
+        result = self._db_provider().rpc("rate_limit_hit", {"p_bucket": bucket, "p_max": max_hits}).execute()
+        return bool(result.data)
+
+
 class RateLimiter:
-    def __init__(self, max_per_minute: int):
+    """Limite de mensajes por minuto. Con `store` el conteo es compartido y
+    persistente; sin `store`, o si la base falla, se cuenta en memoria para que
+    el limite nunca desaparezca del todo."""
+
+    def __init__(self, max_per_minute: int, name: str = "", store=None):
         self._max = max_per_minute
+        self._name = name
+        self._store = store
         self._counts: dict[str, list[datetime]] = defaultdict(list)
 
     def allow(self, user_id: str) -> bool:
+        if self._store is not None:
+            # El telefono no se guarda en claro: el cubo lleva solo un hash.
+            digest = hashlib.sha256(str(user_id).encode()).hexdigest()[:32]
+            try:
+                return self._store.hit(f"{self._name}:{digest}", self._max)
+            except Exception as e:
+                logger.warning(f"Rate limit en base no disponible, uso memoria: {e}")
+        return self._allow_in_memory(user_id)
+
+    def _allow_in_memory(self, user_id: str) -> bool:
         now = datetime.now(timezone.utc)
         cutoff = now - timedelta(minutes=1)
         self._counts[user_id] = [t for t in self._counts[user_id] if t > cutoff]
