@@ -9,7 +9,7 @@ from app.agent.state import ConversationStateMachine
 from app.agent.escalation import EscalationHandler
 from app.agent.staff_selection import match_staff
 from app.agent.dates_es import format_date_es
-from app.booking import BookingRepository
+from app.booking import BookingRepository, SlotTakenError
 from app.notifications.scheduler import ReminderScheduler
 from data.niche_config import get_effective_config, match_service
 from app.agent.validators import normalize_rut
@@ -323,23 +323,31 @@ class AgentCore:
 
             # El slot pudo ocuparse entre la propuesta y la confirmación (o el
             # staff pudo resolverse recién ahora desde "any", sin verificación).
-            if not self._slot_is_free(staff_id, starts_at, duration_minutes, niche_cfg):
+            slot_taken = not self._slot_is_free(staff_id, starts_at, duration_minutes, niche_cfg)
+            created_appt = None
+            if not slot_taken:
+                try:
+                    created_appt = self._booking.create_appointment(
+                        business_id=business_id,
+                        staff_id=staff_id,
+                        client_id=client_id,
+                        service_name=service_name,
+                        price=price,
+                        starts_at=starts_at,
+                        duration_minutes=duration_minutes,
+                    )
+                except SlotTakenError:
+                    # Otro cliente confirmo el mismo horario entre la revision y
+                    # el insert; la base lo rechazo. Es una carrera esperable.
+                    slot_taken = True
+
+            if slot_taken:
                 await self._messenger.send_message(
                     incoming.user_id,
                     "Justo tomaron ese horario 😕 ¿Qué otro día y hora te acomoda?",
                 )
                 self._booking.update_conversation(conversation_id, "collecting_datetime", context)
                 return
-
-            created_appt = self._booking.create_appointment(
-                business_id=business_id,
-                staff_id=staff_id,
-                client_id=client_id,
-                service_name=service_name,
-                price=price,
-                starts_at=starts_at,
-                duration_minutes=duration_minutes,
-            )
 
             # Programar recordatorios automáticos 24h y 2h antes
             settings = get_settings()

@@ -1,3 +1,4 @@
+import pytest
 import hashlib
 from unittest.mock import MagicMock, patch, call
 from app.booking import BookingRepository, hash_whatsapp_phone
@@ -251,3 +252,41 @@ class TestClientHashMigration:
 
         db.table.return_value.update.assert_not_called()
         assert db.table.return_value.insert.call_args[0][0]["whatsapp_phone_hash"] == VECTOR_BIZ1
+
+class TestCreateAppointmentOverlap:
+    CALL = dict(
+        business_id="biz-1", staff_id="staff-1", client_id="client-1",
+        service_name="corte", price=8000, duration_minutes=45,
+    )
+
+    @patch("app.booking.get_settings")
+    @patch("app.booking.get_db_client")
+    def test_overlap_rejected_by_database_becomes_slot_taken_error(self, mock_db, mock_settings):
+        from datetime import datetime, timezone
+        from postgrest.exceptions import APIError
+        from app.booking import SlotTakenError
+
+        repo, db = make_repo(mock_db, mock_settings)
+        db.table.return_value.insert.return_value.execute.side_effect = APIError(
+            {"message": 'conflicting key value violates exclusion constraint "appointments_no_overlap"',
+             "code": "23P01", "hint": None, "details": None}
+        )
+
+        with pytest.raises(SlotTakenError):
+            repo.create_appointment(starts_at=datetime(2027, 1, 10, 15, 0, tzinfo=timezone.utc), **self.CALL)
+
+    @patch("app.booking.get_settings")
+    @patch("app.booking.get_db_client")
+    def test_other_database_errors_are_not_disguised_as_slot_taken(self, mock_db, mock_settings):
+        from datetime import datetime, timezone
+        from postgrest.exceptions import APIError
+        from app.booking import SlotTakenError
+
+        repo, db = make_repo(mock_db, mock_settings)
+        db.table.return_value.insert.return_value.execute.side_effect = APIError(
+            {"message": "connection lost", "code": "08006", "hint": None, "details": None}
+        )
+
+        with pytest.raises(APIError) as caught:
+            repo.create_appointment(starts_at=datetime(2027, 1, 10, 15, 0, tzinfo=timezone.utc), **self.CALL)
+        assert not isinstance(caught.value, SlotTakenError)

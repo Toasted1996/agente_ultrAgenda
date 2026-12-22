@@ -513,3 +513,39 @@ async def test_no_slots_message_comes_from_state_prompts_variants():
 
     sent_text = mock_messenger.send_message.call_args[0][1]
     assert sent_text in STATE_PROMPTS["no_slots"]
+
+
+@pytest.mark.asyncio
+async def test_confirming_when_database_rejects_overlap_offers_another_time_without_reminders():
+    """Dos clientes confirman a la vez: la base rechaza al segundo (solape). El
+    cliente recibe 'justo tomaron ese horario', vuelve a elegir fecha y no se
+    programan recordatorios. No debe caer en el mensaje de error generico."""
+    from app.booking import SlotTakenError
+
+    mock_llm = AsyncMock()
+    mock_llm.chat = AsyncMock(return_value=LLMResponse(content='{"intent": "SCHEDULE_APPOINTMENT"}', raw={}))
+    mock_messenger = AsyncMock()
+
+    conv = {
+        **FAKE_CONVERSATION,
+        "state": "confirming",
+        "context_json": {
+            "service": "corte clásico",
+            "staff_id": "staff-2",
+            "datetime_str": "2026-08-03 15:00",
+        },
+    }
+    core, booking = make_core_with_mocked_booking(mock_llm, mock_messenger, conversation_override=conv)
+    booking.create_appointment.side_effect = SlotTakenError()
+
+    with patch("app.agent.core.ReminderScheduler") as MockScheduler:
+        incoming = IncomingMessage(user_id=56912345678, text="sí", tenant_bot_token="")
+        await core.handle(incoming)
+
+        MockScheduler.return_value.schedule.assert_not_called()
+
+    mock_messenger.send_message.assert_called_once()
+    sent_text = mock_messenger.send_message.call_args[0][1]
+    assert "tomaron ese horario" in sent_text.lower()
+    assert "problema" not in sent_text.lower()
+    assert booking.update_conversation.call_args[0][1] == "collecting_datetime"

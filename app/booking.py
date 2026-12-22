@@ -1,9 +1,19 @@
 import hashlib
 import hmac
 from datetime import datetime, timezone
+from postgrest.exceptions import APIError
 from app.db import get_db_client
 from app.security.middleware import FernetCipher
 from config.settings import get_settings
+
+
+EXCLUSION_VIOLATION = "23P01"
+
+
+class SlotTakenError(Exception):
+    """La base rechazo la cita porque el staff ya tiene otra en ese horario
+    (restriccion appointments_no_overlap). Es una carrera normal entre dos
+    clientes, no un fallo: se le ofrece otro horario."""
 
 
 def hash_whatsapp_phone(phone: str, business_id: str) -> str:
@@ -163,7 +173,12 @@ class BookingRepository:
             "duration_minutes": duration_minutes,
             "status": "confirmed",
         }
-        return self._db.table("appointments").insert(new_appointment).execute().data[0]
+        try:
+            return self._db.table("appointments").insert(new_appointment).execute().data[0]
+        except APIError as e:
+            if e.code == EXCLUSION_VIOLATION:
+                raise SlotTakenError() from e
+            raise
 
     def create_escalation_notification(self, business_id: str, message: str, appointment_id: str | None = None) -> None:
         self._db.table("notifications").insert({
