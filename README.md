@@ -189,6 +189,7 @@ La aprobación de Meta puede tardar minutos a un par de días. Mientras no esté
 | `SUPABASE_URL` | URL del proyecto Supabase de UltrAgenda | Sí |
 | `SUPABASE_KEY` | **service_role key** (no la anon key) — el agente bypasea RLS deliberadamente | Sí |
 | `FERNET_ENCRYPTION_KEY` | Clave Fernet para cifrar RUT/teléfono/email | Sí |
+| `PHONE_HASH_KEY` | Clave secreta para el hash HMAC del teléfono (`python -c "import secrets; print(secrets.token_hex(32))"`). No cambiarla una vez en uso | Sí |
 | `OLLAMA_BASE_URL` | URL de Ollama | No (default: `http://localhost:11434`) |
 | `OLLAMA_MODEL` | Modelo de Ollama | No (default: `llama3.2`) |
 | `NGROK_AUTH_TOKEN` | Token de ngrok | No |

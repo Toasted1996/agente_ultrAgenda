@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, HTTPException, Response
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from app.messaging.whatsapp import WhatsAppMessenger
-from app.security.middleware import WhatsAppWebhookValidator, RateLimiter, FernetCipher, IdempotencyGuard
+from app.security.middleware import WhatsAppWebhookValidator, RateLimiter, FernetCipher, IdempotencyGuard, SupabaseRateStore
 from app.agent.core import AgentCore
 from app.llm.groq import GroqLLM
 from app.booking import BookingRepository
@@ -52,10 +52,15 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Agente de Agendamiento", lifespan=lifespan)
-rate_limiter = RateLimiter(max_per_minute=settings.rate_limit_per_minute)
+# El conteo vive en la base (tabla rate_limits) para que no se pierda al
+# reiniciar ni dependa de la instancia; si la base falla, se cuenta en memoria.
+_rate_store = SupabaseRateStore(get_db_client)
+rate_limiter = RateLimiter(max_per_minute=settings.rate_limit_per_minute, name="user", store=_rate_store)
 # Groq free tier es una cuota compartida entre todos los negocios; sin este
 # límite, un negocio con tráfico alto agota la cuota de los demás.
-business_rate_limiter = RateLimiter(max_per_minute=settings.business_rate_limit_per_minute)
+business_rate_limiter = RateLimiter(
+    max_per_minute=settings.business_rate_limit_per_minute, name="business", store=_rate_store,
+)
 webhook_validator = WhatsAppWebhookValidator(app_secret=settings.whatsapp_app_secret)
 idempotency_guard = IdempotencyGuard()
 

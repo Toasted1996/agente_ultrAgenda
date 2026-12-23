@@ -90,7 +90,9 @@ class ReminderScheduler:
 
         for reminder in result.data:
             try:
-                await self._send_reminder(reminder)
+                if not await self._send_reminder(reminder):
+                    logger.info(f"Reminder skipped (cita no confirmada): {reminder['id']}")
+                    continue
                 self._db.table("reminders").update({"sent": True}).eq(
                     "id", reminder["id"]
                 ).execute()
@@ -98,11 +100,19 @@ class ReminderScheduler:
             except Exception as e:
                 logger.error(f"Failed to send reminder {reminder['id']}: {e}")
 
-    async def _send_reminder(self, reminder: dict) -> None:
+    async def _send_reminder(self, reminder: dict) -> bool:
+        """True si se envio el mensaje; False si se omitio porque la cita ya no esta confirmada."""
         appt_result = (
             self._db.table("appointments").select("*").eq("id", reminder["appointment_id"]).execute()
         )
         appointment = appt_result.data[0]
+
+        # La cita se cancelo (o ya se atendio) despues de programar el
+        # recordatorio: no se le escribe al cliente y se borra para que no se
+        # reintente. Cubre cancelaciones hechas desde la app y el panel.
+        if appointment.get("status") != "confirmed":
+            self._db.table("reminders").delete().eq("id", reminder["id"]).execute()
+            return False
 
         client_result = (
             self._db.table("clients").select("*").eq("id", appointment["client_id"]).execute()
@@ -120,3 +130,4 @@ class ReminderScheduler:
             phone_number_id=business["whatsapp_phone_number_id"],
         )
         await messenger.send_message(int(phone), reminder["message_template"])
+        return True

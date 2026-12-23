@@ -141,7 +141,7 @@ class TestReminderSchedulerTick:
             }]
         )
         tables["appointments"].select.return_value.eq.return_value.execute.return_value = MagicMock(
-            data=[{"id": "appt-1", "client_id": "client-1", "business_id": "biz-1"}]
+            data=[{"id": "appt-1", "client_id": "client-1", "business_id": "biz-1", "status": "confirmed"}]
         )
         tables["clients"].select.return_value.eq.return_value.execute.return_value = MagicMock(
             data=[{"id": "client-1", "phone_encrypted": cipher.encrypt(phone)}]
@@ -217,8 +217,8 @@ class TestReminderSchedulerTick:
         )
 
         def appointments_lookup(field, appointment_id):
-            data = {"appt-broken": {"id": "appt-broken", "client_id": "client-broken", "business_id": "biz-1"},
-                    "appt-1": {"id": "appt-1", "client_id": "client-1", "business_id": "biz-1"}}[appointment_id]
+            data = {"appt-broken": {"id": "appt-broken", "client_id": "client-broken", "business_id": "biz-1", "status": "confirmed"},
+                    "appt-1": {"id": "appt-1", "client_id": "client-1", "business_id": "biz-1", "status": "confirmed"}}[appointment_id]
             return MagicMock(execute=MagicMock(return_value=MagicMock(data=[data])))
         tables["appointments"].select.return_value.eq.side_effect = appointments_lookup
 
@@ -241,3 +241,28 @@ class TestReminderSchedulerTick:
             # El recordatorio válido se envía igual, pese al fallo del otro
             mock_messenger.send_message.assert_called_once_with(56911112222, "R2")
             tables["reminders"].update.return_value.eq.assert_called_once_with("id", "rem-ok")
+
+
+    @pytest.mark.asyncio
+    async def test_tick_does_not_remind_an_appointment_that_is_no_longer_confirmed(self):
+        """La cita se cancelo (desde la app, el panel o el agente) despues de
+        programar el recordatorio: no se le escribe al cliente y el
+        recordatorio se borra para que no se reintente."""
+        tables = {name: MagicMock() for name in ("reminders", "appointments", "clients", "businesses")}
+        mock_db = MagicMock()
+        mock_db.table = _router(tables)
+
+        scheduler, cipher = self._make_scheduler(mock_db)
+        self._setup_pending_reminder(tables, cipher)
+        tables["appointments"].select.return_value.eq.return_value.execute.return_value = MagicMock(
+            data=[{"id": "appt-1", "client_id": "client-1", "business_id": "biz-1", "status": "cancelled"}]
+        )
+
+        with patch("app.notifications.scheduler.WhatsAppMessenger") as MockMessenger:
+            MockMessenger.return_value = AsyncMock()
+
+            await scheduler.tick()
+
+            MockMessenger.return_value.send_message.assert_not_called()
+        tables["reminders"].delete.return_value.eq.assert_called_once_with("id", "rem-1")
+        tables["reminders"].update.assert_not_called()

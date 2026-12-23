@@ -113,3 +113,68 @@ class TestWhatsAppWebhookValidator:
 
         validator = WhatsAppWebhookValidator(app_secret="secret")
         assert validator.is_valid(b"body", "no_tiene_prefijo") is False
+
+
+class FakeRateStore:
+    """Doble de la tabla rate_limits: un solo conteo compartido, como la base."""
+
+    def __init__(self):
+        self.hits: dict[str, int] = {}
+        self.buckets_seen: list[str] = []
+
+    def hit(self, bucket: str, max_hits: int) -> bool:
+        self.buckets_seen.append(bucket)
+        self.hits[bucket] = self.hits.get(bucket, 0) + 1
+        return self.hits[bucket] <= max_hits
+
+
+class TestPersistentRateLimiter:
+    def test_limit_comes_from_the_shared_store(self):
+        store = FakeRateStore()
+        limiter = RateLimiter(max_per_minute=2, name="user", store=store)
+        assert [limiter.allow("56911112222") for _ in range(3)] == [True, True, False]
+
+    def test_count_survives_a_restart_or_another_instance(self):
+        """Un limitador nuevo (proceso reiniciado u otra instancia) sigue con el
+        mismo conteo porque vive en la base, no en su memoria."""
+        store = FakeRateStore()
+        RateLimiter(max_per_minute=2, name="user", store=store).allow("56911112222")
+        RateLimiter(max_per_minute=2, name="user", store=store).allow("56911112222")
+
+        after_restart = RateLimiter(max_per_minute=2, name="user", store=store)
+        assert after_restart.allow("56911112222") is False
+
+    def test_each_limiter_name_counts_separately(self):
+        store = FakeRateStore()
+        per_user = RateLimiter(max_per_minute=1, name="user", store=store)
+        per_business = RateLimiter(max_per_minute=1, name="business", store=store)
+        assert per_user.allow("x") is True
+        assert per_business.allow("x") is True
+
+    def test_phone_number_is_never_written_to_the_store_in_plain_text(self):
+        store = FakeRateStore()
+        RateLimiter(max_per_minute=5, name="user", store=store).allow("56911112222")
+        assert store.buckets_seen
+        assert all("56911112222" not in bucket for bucket in store.buckets_seen)
+
+    def test_falls_back_to_memory_limit_when_the_store_fails(self):
+        """Si la base no responde, el limite no desaparece: se sigue aplicando en memoria."""
+        class BrokenStore:
+            def hit(self, bucket, max_hits):
+                raise ConnectionError("supabase caido")
+
+        limiter = RateLimiter(max_per_minute=2, name="user", store=BrokenStore())
+        assert [limiter.allow("u") for _ in range(3)] == [True, True, False]
+
+
+class TestSupabaseRateStore:
+    def test_calls_the_rate_limit_hit_function_and_returns_its_answer(self):
+        from unittest.mock import MagicMock
+        from app.security.middleware import SupabaseRateStore
+
+        db = MagicMock()
+        db.rpc.return_value.execute.return_value = MagicMock(data=False)
+        store = SupabaseRateStore(lambda: db)
+
+        assert store.hit("user:abc", 10) is False
+        db.rpc.assert_called_once_with("rate_limit_hit", {"p_bucket": "user:abc", "p_max": 10})

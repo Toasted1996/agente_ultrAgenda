@@ -353,3 +353,14 @@ def test_whatsapp_webhook_enforces_rate_limit_per_business():
         response = send(56900000003)
         assert response.status_code == 200
         assert MockAgentCore.return_value.handle.call_count == 2  # no se procesó
+
+
+def test_webhook_rate_limiters_use_the_persistent_store():
+    """Los limites por cliente y por negocio cuentan en la base (rate_limits), no
+    solo en memoria, para que no se pierdan al reiniciar o escalar."""
+    import main
+    from app.security.middleware import SupabaseRateStore
+
+    assert isinstance(main.rate_limiter._store, SupabaseRateStore)
+    assert isinstance(main.business_rate_limiter._store, SupabaseRateStore)
+    assert main.rate_limiter._name != main.business_rate_limiter._name
